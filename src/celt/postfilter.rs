@@ -59,16 +59,10 @@ pub fn apply(buf: &mut [f32], at: usize, n: usize, old: &Postfilter, new: &Postf
 
 /// Removes the postfilter from the overlap at `buf[at..]` and folds it, so
 /// that a new MDCT block can follow concealed audio.
-pub fn unfilter_and_fold(buf: &mut [f32], at: usize, old: &Postfilter, new: &Postfilter) {
+pub fn unfilter_and_fold(buf: &mut [f32], at: usize, filter: &Postfilter) {
     let w = window();
-    let (g0, g1) = (old.taps(), new.taps());
-    let (t0, t1) = (old.lag(), new.lag());
-    let same = (old.gain, t0, old.tapset) == (new.gain, t1, new.tapset);
-    let tail: [f32; OVERLAP] = std::array::from_fn(|i| {
-        let p = at + i;
-        let f = if same { 1.0 } else { w[i] * w[i] };
-        buf[p] - (1.0 - f) * comb(buf, p - t0, &g0) - f * comb(buf, p - t1, &g1)
-    });
+    let (g, t) = (filter.taps(), filter.lag());
+    let tail: [f32; OVERLAP] = std::array::from_fn(|i| buf[at + i] - comb(buf, at + i - t, &g));
     for i in 0..OVERLAP / 2 {
         buf[at + i] = w[i] * tail[OVERLAP - 1 - i] + w[OVERLAP - 1 - i] * tail[i];
     }

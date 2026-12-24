@@ -79,8 +79,8 @@ impl Decoder {
             celt: CeltDecoder::new(channels, 48000 / rate),
             celt_end: celt::NB_BANDS,
             config: Config {
-                mode: Mode::Celt,
-                bandwidth: Bandwidth::Full,
+                mode: Mode::Silk,
+                bandwidth: Bandwidth::Wide,
                 frame_size: rate / 400,
             },
             stream_channels: channels,
@@ -252,14 +252,8 @@ impl Decoder {
                 self.decode_coded_frame(data, out, fec);
                 self.config.frame_size
             }
-            None => {
-                let max = if data.is_some() {
-                    max.min(self.config.frame_size)
-                } else {
-                    max
-                };
-                self.conceal_frame(out, max)
-            }
+            // Extrapolation works best in steps of the last frame size.
+            None => self.conceal_frame(out, max.min(self.config.frame_size)),
         }
     }
 

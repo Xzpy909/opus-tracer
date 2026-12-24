@@ -318,7 +318,7 @@ impl CeltDecoder {
 
     fn fold(&mut self, n: usize) {
         for ch in &mut self.ch[..self.channels] {
-            postfilter::unfilter_and_fold(&mut ch.buf, HISTORY - n, &self.filter_old, &self.filter);
+            postfilter::unfilter_and_fold(&mut ch.buf, HISTORY - n, &self.filter);
         }
     }
 

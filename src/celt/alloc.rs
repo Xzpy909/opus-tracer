@@ -69,10 +69,9 @@ pub fn allocate(rd: &mut RangeDecoder, p: &AllocParams) -> Allocation {
     let mut tilt = [0i32; NB_BANDS];
     for j in start..end {
         let n = width(j);
-        thresh[j] = floor.max((3 * n << lm << BITRES) >> 4);
-        tilt[j] = (c * n * (p.trim - 5 - lm as i32) * (end - j - 1) as i32
-            * (1 << (lm + BITRES)))
-            >> 6;
+        thresh[j] = floor.max((((3 * n) << lm) << BITRES) >> 4);
+        tilt[j] =
+            (c * n * (p.trim - 5 - lm as i32) * (end - j - 1) as i32 * (1 << (lm + BITRES))) >> 6;
         if n << lm == 1 {
             tilt[j] -= floor;
         }

@@ -154,7 +154,13 @@ impl Channel {
             active,
             cond,
         );
-        read_pulses(rd, pulses, ix.signal_type, ix.quant_offset, self.frame_length);
+        read_pulses(
+            rd,
+            pulses,
+            ix.signal_type,
+            ix.quant_offset,
+            self.frame_length,
+        );
         ix
     }
 

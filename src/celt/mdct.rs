@@ -265,7 +265,10 @@ mod tests {
                     })
                     .sum();
                 let got = out[i] as f64;
-                assert!((got.abs() - direct.abs()).abs() < 1e-3, "{lm} {i}: {got} {direct}");
+                assert!(
+                    (got.abs() - direct.abs()).abs() < 1e-3,
+                    "{lm} {i}: {got} {direct}"
+                );
             }
         }
     }

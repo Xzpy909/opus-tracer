@@ -138,7 +138,7 @@ impl Decoder {
             return Err(Error::InvalidOutputLength);
         }
         let n = self.decode_packet(&packet, &mut pcm[..len])?;
-        self.to_i16(&mut pcm[..len], out);
+        self.convert_i16(&mut pcm[..len], out);
         Ok(n)
     }
 
@@ -162,7 +162,7 @@ impl Decoder {
             let mut pcm = [0f32; 2 * celt::MAX_FRAME];
             let pcm = &mut pcm[..out.len()];
             self.conceal(pcm)?;
-            self.to_i16(pcm, out);
+            self.convert_i16(pcm, out);
         }
         Ok(())
     }
@@ -176,7 +176,11 @@ impl Decoder {
         self.decode_fec_packet(&Packet::parse(next)?, out)
     }
 
-    pub(crate) fn decode_fec_packet(&mut self, next: &Packet, out: &mut [f32]) -> Result<(), Error> {
+    pub(crate) fn decode_fec_packet(
+        &mut self,
+        next: &Packet,
+        out: &mut [f32],
+    ) -> Result<(), Error> {
         let total = self.concealed_len(out.len())?;
         let frame_size = next.frame_units() * self.sample_rate / 400;
         if total < frame_size || next.mode() == Mode::Celt || self.config.mode == Mode::Celt {
@@ -198,13 +202,13 @@ impl Decoder {
 
     fn concealed_len(&self, len: usize) -> Result<usize, Error> {
         let n = len / self.channels;
-        if n * self.channels != len || n % (self.sample_rate / 400) != 0 {
+        if n * self.channels != len || !n.is_multiple_of(self.sample_rate / 400) {
             return Err(Error::InvalidOutputLength);
         }
         Ok(n)
     }
 
-    fn to_i16(&mut self, pcm: &mut [f32], out: &mut [i16]) {
+    fn convert_i16(&mut self, pcm: &mut [f32], out: &mut [i16]) {
         self.clip.apply(pcm, self.channels);
         for (o, &v) in out.iter_mut().zip(&*pcm) {
             *o = (v * 32768.0).round_ties_even() as i16;
@@ -473,7 +477,9 @@ impl Decoder {
         };
         let mut done = 0;
         while done < out.len() {
-            let n = self.silk.decode(rd, &params, loss, done == 0, &mut out[done..]);
+            let n = self
+                .silk
+                .decode(rd, &params, loss, done == 0, &mut out[done..]);
             done += n * self.channels;
         }
     }

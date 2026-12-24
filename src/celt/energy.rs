@@ -70,7 +70,11 @@ pub fn read_coarse(
         for c in 0..channels {
             let left = budget - rd.tell();
             let q = if left >= 15 {
-                laplace(rd, (model[2 * i] as u32) << 7, (model[2 * i + 1] as u32) << 6)
+                laplace(
+                    rd,
+                    (model[2 * i] as u32) << 7,
+                    (model[2 * i + 1] as u32) << 6,
+                )
             } else if left >= 2 {
                 let s = rd.icdf(&[2, 1, 0], 2) as i32;
                 (s >> 1) ^ -(s & 1)

@@ -85,7 +85,10 @@ fn deinterleave(x: &mut [f32], stride: usize, hadamard: bool) {
     let mut tmp = [0f32; MAX_N];
     let n0 = x.len() / stride;
     for (i, &at) in block_order(stride, hadamard)[..stride].iter().enumerate() {
-        for (t, &v) in tmp[at * n0..][..n0].iter_mut().zip(x[i..].iter().step_by(stride)) {
+        for (t, &v) in tmp[at * n0..][..n0]
+            .iter_mut()
+            .zip(x[i..].iter().step_by(stride))
+        {
             *t = v;
         }
     }
@@ -301,7 +304,11 @@ impl Ctx<'_, '_> {
                 self.remaining -= cost;
             }
             if q != 0 {
-                let k = if q < 8 { q } else { (8 + (q & 7)) << ((q >> 3) - 1) };
+                let k = if q < 8 {
+                    q
+                } else {
+                    (8 + (q & 7)) << ((q >> 3) - 1)
+                };
                 return decode_shape(self.rd, x, k, self.spread, blocks, gain);
             }
             self.fold(x, blocks, lowband, gain, fill)
@@ -607,9 +614,7 @@ pub fn read_shapes(
         // Pick the folding source and the blocks it covers.
         let mut source = None;
         let mut fill = [(1u32 << blocks) - 1; 2];
-        if lowband_at != 0
-            && (p.spread != Spread::Aggressive || blocks > 1 || ctx.tf_change < 0)
-        {
+        if lowband_at != 0 && (p.spread != Spread::Aggressive || blocks > 1 || ctx.tf_change < 0) {
             let at = (edge(lowband_at) - base).saturating_sub(n);
             source = Some(at);
             let mut first = lowband_at - 1;

@@ -130,7 +130,11 @@ impl<'a> RangeDecoder<'a> {
         let ext = self.rng / ft;
         let s = ext * (ft - fh);
         self.val = self.val.wrapping_sub(s);
-        self.rng = if fl > 0 { ext * (fh - fl) } else { self.rng - s };
+        self.rng = if fl > 0 {
+            ext * (fh - fl)
+        } else {
+            self.rng - s
+        };
         self.normalize();
     }
 

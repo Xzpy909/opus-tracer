@@ -151,6 +151,7 @@ impl SilkDecoder {
             Loss::Lost => !self.prev_mid_only,
         };
         let mut pcm = [[0i16; MAX_FRAME_LENGTH + 2]; 2];
+        #[allow(clippy::needless_range_loop)]
         for c in 0..channels {
             if c == 0 || has_side {
                 let cond = if frame == 0 {
@@ -183,7 +184,9 @@ impl SilkDecoder {
         let mut tmp = [0i16; 20 * 48];
         let tmp = &mut tmp[..out_len];
         if self.api_channels == 1 {
-            self.ch[0].resampler.process(&mut out[..out_len], &x1[1..=n]);
+            self.ch[0]
+                .resampler
+                .process(&mut out[..out_len], &x1[1..=n]);
         } else {
             for c in 0..2 {
                 if c < channels || stereo_to_mono {

@@ -160,9 +160,10 @@ impl Plc {
         let mut lag = rshift_round(plc.pitch_q8, 8);
         let mut sig_q14 = [0i32; MAX_LTP_MEM + MAX_FRAME_LENGTH];
         let inv_gain_q30 = inverse32_varq(plc.gains_q16[1], 46).min(i32::MAX >> 1);
-        for i in mem - lag as usize - LTP_ORDER / 2..mem {
-            let hist = &ch.out_buf[i - order..=i];
-            sig_q14[i] = smulwb(inv_gain_q30, analyze(hist, &a_q12) as i32);
+        let from = mem - lag as usize - LTP_ORDER / 2;
+        let history = ch.out_buf[from - order..mem].windows(order + 1);
+        for (s, hist) in sig_q14[from..mem].iter_mut().zip(history) {
+            *s = smulwb(inv_gain_q30, analyze(hist, &a_q12) as i32);
         }
         for sub in 0..ch.nb_subfr {
             for at in mem + sub * len..mem + (sub + 1) * len {
@@ -175,7 +176,8 @@ impl Plc {
                 *t = (smulbb(harm_gain_q15, *t as i32) >> 15) as i16;
             }
             noise_scale_q14 = smulbb(noise_scale_q14, noise_gain_q15) >> 15;
-            plc.pitch_q8 = smlawb(plc.pitch_q8, plc.pitch_q8, 655).min((18 * ch.fs_khz as i32) << 8);
+            plc.pitch_q8 =
+                smlawb(plc.pitch_q8, plc.pitch_q8, 655).min((18 * ch.fs_khz as i32) << 8);
             lag = rshift_round(plc.pitch_q8, 8);
         }
 

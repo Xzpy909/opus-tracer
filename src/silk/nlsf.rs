@@ -313,13 +313,17 @@ mod tests {
                 let mut v = [0i16; MAX_ORDER];
                 for x in &mut v[..cb.order] {
                     seed = next_rand(seed);
-                    *x = if round % 3 == 0 { 32767 } else { (seed >> 17) as i16 & 0x7fff };
+                    *x = if round % 3 == 0 {
+                        32767
+                    } else {
+                        (seed >> 17) as i16 & 0x7fff
+                    };
                 }
                 stabilize(&mut v[..cb.order], cb.delta_min_q15);
                 let mut prev = 0;
-                for i in 0..cb.order {
-                    assert!(v[i] as i32 - prev >= cb.delta_min_q15[i]);
-                    prev = v[i] as i32;
+                for (&x, &min) in v[..cb.order].iter().zip(cb.delta_min_q15) {
+                    assert!(x as i32 - prev >= min);
+                    prev = x as i32;
                 }
                 assert!(32768 - prev >= cb.delta_min_q15[cb.order]);
                 let mut a = [0; MAX_ORDER];

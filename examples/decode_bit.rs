@@ -12,7 +12,9 @@ use std::error::Error;
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [rate, channels, input, output, options @ ..] = &args[..] else {
-        return Err("usage: decode_bit <rate> <channels> <in.bit> <out.raw> [f32] [loss=N] [fec]".into());
+        return Err(
+            "usage: decode_bit <rate> <channels> <in.bit> <out.raw> [f32] [loss=N] [fec]".into(),
+        );
     };
     let (rate, channels): (u32, usize) = (rate.parse()?, channels.parse()?);
     let float = options.iter().any(|o| o == "f32");
@@ -51,7 +53,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let samples = Packet::parse(packet)?.samples(rate) * channels;
 
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-        let lost = loss > 0 && (seed >> 16) % loss == 0;
+        let lost = loss > 0 && (seed >> 16).is_multiple_of(loss);
         if let Some(n) = lost_len.take() {
             // Only float output supports FEC here.
             if fec && !lost {

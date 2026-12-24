@@ -92,7 +92,13 @@ pub fn find_pitch(history: [Option<&[f32]>; 2]) -> usize {
         mem.copy_within(..4, 1);
         mem[0] = x;
     }
-    LAG_MAX - search(&low[LAG_MAX / 2..], &low, HISTORY - LAG_MAX, LAG_MAX - LAG_MIN)
+    LAG_MAX
+        - search(
+            &low[LAG_MAX / 2..],
+            &low,
+            HISTORY - LAG_MAX,
+            LAG_MAX - LAG_MIN,
+        )
 }
 
 /// Two-stage search for the offset of `y` that best matches `x`.

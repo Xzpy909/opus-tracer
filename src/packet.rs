@@ -121,7 +121,10 @@ impl<'a> Packet<'a> {
                 lens[..count].fill(last);
             }
         }
-        let avail = rest.len().checked_sub(padding).ok_or(Error::InvalidPacket)?;
+        let avail = rest
+            .len()
+            .checked_sub(padding)
+            .ok_or(Error::InvalidPacket)?;
         if !self_delimited {
             if vbr {
                 let coded: usize = lens[..count - 1].iter().sum();

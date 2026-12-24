@@ -22,7 +22,11 @@ enum Method {
     /// 2x upsampling followed by polyphase interpolation.
     IirFir,
     /// AR2 filter followed by a polyphase FIR with this many phases.
-    DownFir { coefs: &'static [i16], order: usize, phases: i32 },
+    DownFir {
+        coefs: &'static [i16],
+        order: usize,
+        phases: i32,
+    },
 }
 
 #[derive(Clone)]
@@ -48,7 +52,11 @@ impl Resampler {
             24 => 3,
             _ => 4,
         };
-        let down = |coefs, order, phases| Method::DownFir { coefs, order, phases };
+        let down = |coefs, order, phases| Method::DownFir {
+            coefs,
+            order,
+            phases,
+        };
         let method = match (in_khz, out_khz) {
             (i, o) if i == o => Method::Copy,
             (i, o) if o == 2 * i => Method::Up2,
@@ -91,9 +99,11 @@ impl Resampler {
             Method::Copy => out[..input.len()].copy_from_slice(input),
             Method::Up2 => up2_hq(&mut self.iir, out, input),
             Method::IirFir => self.iir_fir(out, input),
-            Method::DownFir { coefs, order, phases } => {
-                self.down_fir(out, input, coefs, order, phases)
-            }
+            Method::DownFir {
+                coefs,
+                order,
+                phases,
+            } => self.down_fir(out, input, coefs, order, phases),
         }
     }
 
@@ -105,13 +115,20 @@ impl Resampler {
         let mut out = out.iter_mut();
         for block in input.chunks(self.in_khz * 10) {
             let n = 2 * block.len();
-            up2_hq(&mut self.iir, &mut buf[FIR_12_ORDER..FIR_12_ORDER + n], block);
+            up2_hq(
+                &mut self.iir,
+                &mut buf[FIR_12_ORDER..FIR_12_ORDER + n],
+                block,
+            );
             let max = (n as i32) << 16;
             let mut index = 0;
             while index < max {
                 let phase = smulwb(index & 0xffff, 12) as usize;
                 let x = &buf[(index >> 16) as usize..][..FIR_12_ORDER];
-                let (c0, c1) = (&RESAMPLER_FRAC_FIR_12[phase], &RESAMPLER_FRAC_FIR_12[11 - phase]);
+                let (c0, c1) = (
+                    &RESAMPLER_FRAC_FIR_12[phase],
+                    &RESAMPLER_FRAC_FIR_12[11 - phase],
+                );
                 let mut acc = 0i32;
                 for k in 0..4 {
                     acc = acc.wrapping_add(x[k] as i32 * c0[k] as i32);

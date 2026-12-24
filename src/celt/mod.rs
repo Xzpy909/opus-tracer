@@ -381,7 +381,12 @@ impl CeltDecoder {
             self.energy[1] = self.energy[0];
         }
         if transient {
-            for (p, e) in self.prev1.iter_mut().flatten().zip(self.energy.as_flattened()) {
+            for (p, e) in self
+                .prev1
+                .iter_mut()
+                .flatten()
+                .zip(self.energy.as_flattened())
+            {
                 *p = p.min(*e);
             }
         } else {
@@ -389,7 +394,12 @@ impl CeltDecoder {
             self.prev1 = self.energy;
         }
         let rise = (self.loss_duration + (1 << lm)).min(160) as f32 * 0.001;
-        for (b, e) in self.background.iter_mut().flatten().zip(self.energy.as_flattened()) {
+        for (b, e) in self
+            .background
+            .iter_mut()
+            .flatten()
+            .zip(self.energy.as_flattened())
+        {
             *b = (*b + rise).min(*e);
         }
         for c in 0..2 {
@@ -466,7 +476,7 @@ fn read_boosts(
     let mut boosts = [0; NB_BANDS];
     let mut logp = 6;
     for i in layout.start..layout.end {
-        let width = (layout.channels * (EBANDS[i + 1] - EBANDS[i]) << lm) as i32;
+        let width = ((layout.channels * (EBANDS[i + 1] - EBANDS[i])) << lm) as i32;
         let quanta = (width << BITRES).min(width.max(6 << BITRES));
         let mut loop_logp = logp;
         while rd.tell_frac() + (loop_logp << BITRES) < total && boosts[i] < caps[i] {

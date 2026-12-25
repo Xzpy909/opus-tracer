@@ -108,6 +108,10 @@ It takes 1.5 to 1.8 times as long as libopus with SIMD code, which is still
 over 40 times faster than real time for stereo on one core. The neural
 network extensions of libopus (DRED, deep PLC) are not included.
 
+`tools/measure.py` compares settings of the encoder's constants with the
+perceptual metrics Zimtohrli and ViSQOL, at equal size, and `tools/tune.py`
+searches for better ones. Both need a folder of music in WAV files.
+
 Ambisonics with a mixing matrix (channel mapping family 3) is not supported.
 
 ## Licence

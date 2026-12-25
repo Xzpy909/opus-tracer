@@ -13,6 +13,7 @@ pub mod fft;
 mod pitch;
 mod pvq;
 pub mod surround;
+mod tuning;
 
 use super::alloc::{self, AllocParams, Choices};
 use super::energy::Energies;
@@ -25,6 +26,7 @@ use crate::range_encoder::RangeEncoder;
 use analysis::{DynallocParams, SpreadState, Transients};
 use bands::ShapeParams;
 use energy::CoarseParams;
+pub use tuning::Tuning;
 
 /// Normalized spectrum of each channel.
 type Spectrum = [[f32; MAX_FRAME]; 2];
@@ -174,6 +176,7 @@ pub struct CeltEncoder {
     /// Ratio between 48 kHz and the input rate.
     upsample: usize,
     pub params: CeltParams,
+    pub tuning: Tuning,
     st: State,
 }
 
@@ -263,6 +266,7 @@ impl CeltEncoder {
                 silk: SilkInfo::default(),
                 energy_mask: None,
             },
+            tuning: Tuning::default(),
             st: State::new(),
         }
     }
@@ -398,7 +402,7 @@ impl CeltEncoder {
         if p.complexity >= 1 && !p.lfe {
             let allow_weak = hybrid && effective_bytes < 15 && !p.silk.voiced;
             let views = [&input[0][..n + OVERLAP], &input[1][..n + OVERLAP]];
-            tr = analysis::transients(&views[..cc], allow_weak);
+            tr = analysis::transients(&views[..cc], allow_weak, &self.tuning);
         }
         let can_switch = lm > 0 && enc.tell() + 3 <= total_bits;
         let mut transient = tr.found && can_switch;
@@ -450,7 +454,14 @@ impl CeltEncoder {
             && p.complexity >= 5
             && !p.lfe
             && !hybrid
-            && analysis::energy_jumped(&log_e, &self.st.old_energy, start, end, c)
+            && analysis::energy_jumped(
+                &log_e,
+                &self.st.old_energy,
+                start,
+                end,
+                c,
+                self.tuning.transient_jump,
+            )
         {
             transient = true;
             self.transform(&input, &mut spec, lm, true);
@@ -483,11 +494,12 @@ impl CeltEncoder {
             lfe: p.lfe,
             surround: &surround.dynalloc,
             tone,
+            tuning: &self.tuning,
         });
 
         let (mut tf_flags, mut tf_select) = ([transient as usize; NB_BANDS], 0);
         if effective_bytes >= 15 * c as i32 && !hybrid && p.complexity >= 2 && !p.lfe {
-            let lambda = (20480 / effective_bytes + 2).max(80);
+            let lambda = (20480 / effective_bytes + 2).max(self.tuning.tf_change);
             (tf_flags, tf_select) = analysis::time_frequency(
                 &x[tr.channel],
                 end,
@@ -496,6 +508,7 @@ impl CeltEncoder {
                 lambda,
                 tr.strength,
                 &dyn_alloc.importance,
+                &self.tuning,
             );
         } else if hybrid && tr.weak {
             // Better time resolution is enough for a weak transient.
@@ -594,6 +607,7 @@ impl CeltEncoder {
                     self.st.intensity,
                     surround.trim,
                     equiv_rate,
+                    &self.tuning,
                 );
             }
             enc.icdf(trim, &TRIM_ICDF, 7);
@@ -928,6 +942,7 @@ impl CeltEncoder {
     /// Size a frame should have, in 1/8 bit, given what it contains.
     fn vbr_target(&self, v: &VbrParams) -> i32 {
         let p = &self.params;
+        let t = &self.tuning;
         let (c, lm) = (p.channels, v.lm);
         let intensity = self.st.intensity;
         let coded_bands = match self.st.last_coded_bands {
@@ -942,31 +957,33 @@ impl CeltEncoder {
         let bins = ((EBANDS[coded_bands] + EBANDS[stereo_bands]) << lm) as i32;
         let mut target = v.base_target;
         if let Some(tone) = v.tone {
-            if (tone.activity as f64) < 0.4 {
-                target -= ((bins << BITRES) as f32 * (0.4 - tone.activity)) as i32;
+            if tone.activity < t.vbr_activity {
+                target -= ((bins << BITRES) as f32 * (t.vbr_activity - tone.activity)) as i32;
             }
         }
         if c == 2 {
             let dof = (EBANDS[stereo_bands] << lm) as i32 - stereo_bands as i32;
             // At most this share can be saved.
-            let max = 0.8 * dof as f32 / bins as f32;
+            let max = t.vbr_stereo_max * dof as f32 / bins as f32;
             let saving = self.st.stereo_saving.min(1.0);
-            target -= (max * target as f32).min((saving - 0.1) * (dof << BITRES) as f32) as i32;
+            target -= (max * target as f32)
+                .min((saving - t.vbr_stereo_offset) * (dof << BITRES) as f32)
+                as i32;
         }
-        target += v.total_boost - (19 << lm);
+        target += v.total_boost - (t.vbr_boost_offset * (1 << lm) as f32) as i32;
         // Transients cost more.
-        target += ((v.strength - 0.044) * target as f32) as i32;
+        target +=
+            (t.vbr_transient_gain * (v.strength - t.vbr_transient_offset) * target as f32) as i32;
         if let Some(tone) = v.tone.filter(|_| !p.lfe) {
-            let tonal = (tone.tonality - 0.15).max(0.0) - 0.12;
-            let mut t = target + ((bins << BITRES) as f32 * 1.2 * tonal) as i32;
+            let tonal = (tone.tonality - t.vbr_tonal_floor).max(0.0) - t.vbr_tonal_offset;
+            target += ((bins << BITRES) as f32 * t.vbr_tonal_gain * tonal) as i32;
             if v.pitch_change {
-                t += ((bins << BITRES) as f32 * 0.8) as i32;
+                target += ((bins << BITRES) as f32 * t.vbr_pitch_change) as i32;
             }
-            target = t;
         }
         if let Some(masking) = v.surround.filter(|_| !p.lfe) {
-            let t = target + (masking * (bins << BITRES) as f32) as i32;
-            target = t.max(target / 4);
+            let changed = target + (masking * (bins << BITRES) as f32) as i32;
+            target = changed.max(target / 4);
         }
         // Quiet signals do not need more than reaches the noise floor.
         let all_bins = (EBANDS[NB_BANDS - 2] << lm) as i32;
@@ -974,10 +991,10 @@ impl CeltEncoder {
         target = target.min(floor.max(target >> 2));
 
         if (v.surround.is_none() || p.lfe) && p.constrained_vbr {
-            target = v.base_target + (0.67 * (target - v.base_target) as f32) as i32;
+            target = v.base_target + (t.vbr_constrained * (target - v.base_target) as f32) as i32;
         }
         if v.surround.is_none() && v.strength < 0.2 {
-            let amount = 0.0000031 * (96000 - v.rate).clamp(0, 32000) as f32;
+            let amount = t.vbr_temporal * (96000 - v.rate).clamp(0, 32000) as f32;
             target += (v.temporal * amount * target as f32) as i32;
         }
         target.min(2 * v.base_target)

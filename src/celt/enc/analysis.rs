@@ -5,7 +5,7 @@ use super::super::alloc::width;
 use super::super::bands::haar;
 use super::super::tables::*;
 use super::super::{Spread, BITRES, MAX_FRAME, NB_BANDS, SILENCE};
-use super::{dot, Energies, Spectrum, ToneInfo};
+use super::{dot, Energies, Spectrum, ToneInfo, Tuning};
 
 /// Result of [`transients`].
 #[derive(Default)]
@@ -20,7 +20,7 @@ pub struct Transients {
 }
 
 /// Looks for sudden energy changes that long blocks would smear.
-pub fn transients(input: &[&[f32]], allow_weak: bool) -> Transients {
+pub fn transients(input: &[&[f32]], allow_weak: bool, tuning: &Tuning) -> Transients {
     /// 6 * 64 / x, trading precision for speed.
     #[rustfmt::skip]
     const INVERSE: [u8; 128] = [
@@ -33,7 +33,12 @@ pub fn transients(input: &[&[f32]], allow_weak: bool) -> Transients {
         4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3,
         3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 2,
     ];
-    let forward_decay = if allow_weak { 0.03125 } else { 0.0625 };
+    let forward_decay = if allow_weak {
+        0.03125
+    } else {
+        tuning.transient_forward
+    };
+    let backward_decay = tuning.transient_backward;
     let mut out = Transients::default();
     let mut metric = 0;
     for (c, x) in input.iter().enumerate() {
@@ -63,8 +68,8 @@ pub fn transients(input: &[&[f32]], allow_weak: bool) -> Transients {
         let mut max = 0f32;
         mem = 0.0;
         for t in tmp[..half].iter_mut().rev() {
-            mem = *t + 0.875 * mem;
-            *t = 0.125 * mem;
+            mem = *t + (1.0 - backward_decay) * mem;
+            *t = backward_decay * mem;
             max = max.max(*t);
         }
 
@@ -85,12 +90,12 @@ pub fn transients(input: &[&[f32]], allow_weak: bool) -> Transients {
             metric = unmask;
         }
     }
-    out.found = metric > 200;
+    out.found = metric > tuning.transient_threshold;
     if allow_weak && out.found && metric < 600 {
         out.found = false;
         out.weak = true;
     }
-    let max = (((27 * metric) as f64).sqrt() as f32 - 42.0).max(0.0);
+    let max = (((27 * metric) as f64).sqrt() as f32 - tuning.transient_floor).max(0.0);
     out.strength = ((0.0069f32 * max.min(163.0)) as f64 - 0.139)
         .max(0.0)
         .sqrt() as f32;
@@ -104,6 +109,7 @@ pub fn energy_jumped(
     start: usize,
     end: usize,
     channels: usize,
+    threshold: f32,
 ) -> bool {
     let mut spread = [0f32; NB_BANDS];
     let old_max = |i: usize| {
@@ -127,7 +133,7 @@ pub fn energy_jumped(
             diff += (new[i].max(0.0) - spread[i].max(0.0)).max(0.0);
         }
     }
-    diff / (channels * (end - 1 - first)) as f32 > 1.0
+    diff / (channels * (end - 1 - first)) as f32 > threshold
 }
 
 fn l1_metric(x: &[f32], lm: i32, bias: f32) -> f32 {
@@ -137,6 +143,7 @@ fn l1_metric(x: &[f32], lm: i32, bias: f32) -> f32 {
 
 /// Chooses the time-frequency resolution of each band with a Viterbi search.
 /// Returns the flags and which of two tables they refer to.
+#[allow(clippy::too_many_arguments)]
 pub fn time_frequency(
     x: &[f32; MAX_FRAME],
     end: usize,
@@ -145,8 +152,9 @@ pub fn time_frequency(
     lambda: i32,
     strength: f32,
     importance: &[i32; NB_BANDS],
+    tuning: &Tuning,
 ) -> ([usize; NB_BANDS], usize) {
-    let bias = 0.04 * (0.5 - strength).max(-0.25);
+    let bias = tuning.tf_bias * (tuning.tf_center - strength).max(-0.25);
     let mut metric = [0i32; NB_BANDS];
     for (i, metric) in metric[..end].iter_mut().enumerate() {
         let narrow = width(i) == 1;
@@ -235,13 +243,15 @@ pub fn allocation_trim(
     intensity: usize,
     surround_trim: f32,
     rate: i32,
+    tuning: &Tuning,
 ) -> usize {
+    let (low, high) = (tuning.trim_low_rate, tuning.trim_high_rate);
     let mut trim = if rate < 64000 {
-        4.0
+        low
     } else if rate < 80000 {
-        4.0 + 1.0 / 16.0 * ((rate - 64000) >> 10) as f32
+        low + (high - low) / 16.0 * ((rate - 64000) >> 10) as f32
     } else {
-        5.0
+        high
     };
     if channels == 2 {
         // Correlated channels leave less to code in the low bands.
@@ -255,7 +265,7 @@ pub fn allocation_trim(
         let min = min.abs().min(1.0);
         let log_xc = log2(1.001 - sum * sum);
         let log_xc2 = (0.5 * log_xc).max(log2(1.001 - min * min));
-        trim += (0.75 * log_xc).max(-4.0);
+        trim += (tuning.trim_stereo * log_xc).max(-4.0);
         *stereo_saving = (*stereo_saving + 0.25).min(-(0.5 * log_xc2));
     }
     let mut diff = 0f32;
@@ -265,11 +275,13 @@ pub fn allocation_trim(
         }
     }
     diff /= (channels * (end - 1)) as f32;
-    trim -= ((diff + 1.0) / 6.0).clamp(-2.0, 2.0);
+    trim -= ((diff + tuning.trim_slope_offset) / tuning.trim_slope)
+        .clamp(-tuning.trim_slope_max, tuning.trim_slope_max);
     trim -= surround_trim;
-    trim -= 2.0 * strength;
+    trim -= tuning.trim_transient * strength;
     if let Some(tone) = tone {
-        trim -= (2.0 * (tone.tonality_slope + 0.05)).clamp(-2.0, 2.0);
+        trim -=
+            (tuning.trim_tonal * (tone.tonality_slope + tuning.trim_tonal_offset)).clamp(-2.0, 2.0);
     }
     ((0.5 + trim).floor() as i32).clamp(0, 10) as usize
 }
@@ -344,6 +356,7 @@ pub struct DynallocParams<'a> {
     pub lfe: bool,
     pub surround: &'a [f32; NB_BANDS],
     pub tone: Option<&'a ToneInfo>,
+    pub tuning: &'a Tuning,
 }
 
 /// Bands that stand out and deserve more bits than the static allocation.
@@ -358,6 +371,7 @@ pub struct Dynalloc {
 
 pub fn dynalloc(p: &DynallocParams) -> Dynalloc {
     let (start, end, lm) = (p.start, p.end, p.lm);
+    let tuning = p.tuning;
     let mut out = Dynalloc {
         offsets: [0; NB_BANDS],
         importance: [13; NB_BANDS],
@@ -387,13 +401,13 @@ pub fn dynalloc(p: &DynallocParams) -> Dynalloc {
     }
     let sig = mask;
     for i in 1..end {
-        mask[i] = mask[i].max(mask[i - 1] - 2.0);
+        mask[i] = mask[i].max(mask[i - 1] - tuning.mask_up);
     }
     for i in (0..end - 1).rev() {
-        mask[i] = mask[i].max(mask[i + 1] - 3.0);
+        mask[i] = mask[i].max(mask[i + 1] - tuning.mask_down);
     }
     for i in 0..end {
-        let smr = sig[i] - (out.max_depth - 12.0).max(0.0).max(mask[i]);
+        let smr = sig[i] - (out.max_depth - tuning.mask_range).max(0.0).max(mask[i]);
         let shift = (-((0.5 + smr).floor() as i32)).clamp(0, 5);
         out.spread_weight[i] = 32 >> shift;
     }
@@ -418,19 +432,19 @@ pub fn dynalloc(p: &DynallocParams) -> Dynalloc {
             if e[i] > e[i - 1] + 0.5 {
                 last = i;
             }
-            f[i] = (f[i - 1] + 1.5).min(e[i]);
+            f[i] = (f[i - 1] + tuning.boost_rise).min(e[i]);
         }
         for i in (0..last).rev() {
-            f[i] = f[i].min((f[i + 1] + 2.0).min(e[i]));
+            f[i] = f[i].min((f[i + 1] + tuning.boost_fall).min(e[i]));
         }
         // Median filters keep single bands from triggering it needlessly.
         for i in 2..end - 2 {
-            f[i] = f[i].max(median_of_5(&e[i - 2..]) - 1.0);
+            f[i] = f[i].max(median_of_5(&e[i - 2..]) - tuning.boost_median);
         }
-        let low = median_of_3(&e) - 1.0;
+        let low = median_of_3(&e) - tuning.boost_median;
         f[0] = f[0].max(low);
         f[1] = f[1].max(low);
-        let high = median_of_3(&e[end - 3..]) - 1.0;
+        let high = median_of_3(&e[end - 3..]) - tuning.boost_median;
         f[end - 2] = f[end - 2].max(high);
         f[end - 1] = f[end - 1].max(high);
         for i in 0..end {
@@ -441,9 +455,9 @@ pub fn dynalloc(p: &DynallocParams) -> Dynalloc {
     for i in start..end {
         let excess = p.log_e[0][i];
         f[i] = if p.channels == 2 {
-            // Consider 24 dB of masking between channels.
-            g[i] = g[i].max(f[i] - 4.0);
-            f[i] = f[i].max(g[i] - 4.0);
+            // Channels mask each other, though less than bands.
+            g[i] = g[i].max(f[i] - tuning.boost_cross);
+            f[i] = f[i].max(g[i] - tuning.boost_cross);
             0.5 * ((excess - f[i]).max(0.0) + (p.log_e[1][i] - g[i]).max(0.0))
         } else {
             (excess - f[i]).max(0.0)
@@ -454,22 +468,21 @@ pub fn dynalloc(p: &DynallocParams) -> Dynalloc {
     let strict = !p.vbr || (p.constrained_vbr && !p.transient);
     for i in start..end {
         if (!p.vbr || p.constrained_vbr) && !p.transient {
-            f[i] *= 0.5;
+            f[i] *= tuning.boost_constrained;
         }
-        if i < 8 {
-            f[i] *= 2.0;
-        }
-        if i >= 12 {
-            f[i] *= 0.5;
-        }
+        f[i] *= match i {
+            0..8 => tuning.boost_low,
+            8..12 => tuning.boost_mid,
+            _ => tuning.boost_high,
+        };
         if let Some(tone) = p.tone {
             if let Some(&boost) = tone.leak_boost.get(i) {
-                f[i] += 1.0 / 64.0 * boost as f32;
+                f[i] += tuning.boost_leak / 64.0 * boost as f32;
             }
         }
     }
     for i in start..end {
-        let f = f[i].min(4.0);
+        let f = f[i].min(tuning.boost_max);
         let width = (p.channels as i32 * width(i)) << lm;
         let (boost, bits) = if width < 6 {
             let boost = f as i32;

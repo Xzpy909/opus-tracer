@@ -448,3 +448,28 @@ fn strange_samples_and_small_outputs_never_panic() {
         }
     }
 }
+
+#[test]
+fn tuning_changes_packets_and_survives_a_reset() {
+    let pcm = speech(48000, 2, 48000);
+    let encode = |tuning: &Tuning, reset: bool| {
+        let mut encoder = Encoder::new(48000, 2, Application::Audio, options(96_000)).unwrap();
+        encoder.set_tuning(tuning.clone());
+        if reset {
+            encoder.reset();
+        }
+        round_trip(&mut encoder, &pcm, 960).0
+    };
+    let mut tuning = Tuning::default();
+    let normal = encode(&tuning, false);
+    for (name, value) in Tuning::default().list() {
+        assert!(tuning.set(name, value));
+    }
+    assert_eq!(tuning, Tuning::default());
+    assert!(!tuning.set("volume", 1.0));
+
+    assert!(tuning.set("trim_high_rate", 8.0));
+    let tilted = encode(&tuning, false);
+    assert!(tilted != normal);
+    assert!(tilted == encode(&tuning, true));
+}

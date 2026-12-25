@@ -8,6 +8,6 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/Xzpy909/opus-tracer"
 keywords = ["opus", "audio", "encoder", "decoder", "ogg"]
 categories = ["multimedia::audio", "multimedia::encoding"]
-exclude = ["/assets", "/tests", "/CLAUDE.md"]
+exclude = ["/assets", "/tests", "/tools", "/CLAUDE.md"]
 
 [dependencies]

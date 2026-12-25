@@ -8,7 +8,7 @@ mod frame;
 mod model;
 mod rate;
 
-use crate::celt::enc::{CeltEncoder, EnergyMask};
+use crate::celt::enc::{CeltEncoder, EnergyMask, Tuning};
 use crate::packet::{self, Bandwidth, Mode};
 use crate::silk::enc::{Prefill, SilkControl, SilkEncoder};
 use crate::Error;
@@ -282,7 +282,15 @@ impl Encoder {
 
     /// Forgets the signal so far. Keeps the settings.
     pub fn reset(&mut self) {
+        let tuning = self.st.celt.tuning.clone();
         self.st = State::new(self.khz, self.channels);
+        self.st.celt.tuning = tuning;
+    }
+
+    /// Replaces the constants behind the choices of the encoder.
+    #[doc(hidden)]
+    pub fn set_tuning(&mut self, tuning: Tuning) {
+        self.st.celt.tuning = tuning;
     }
 
     /// Encodes one packet of interleaved samples into `out`, returning its

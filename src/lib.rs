@@ -24,6 +24,8 @@ mod range;
 mod range_encoder;
 mod silk;
 
+#[doc(hidden)]
+pub use celt::enc::Tuning;
 pub use decoder::Decoder;
 pub use encoder::{Application, Bitrate, Encoder, EncoderOptions, Fec, RateControl, Signal};
 pub use error::Error;

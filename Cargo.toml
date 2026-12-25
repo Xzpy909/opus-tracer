@@ -3,10 +3,10 @@ name = "opus-tracer"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.87"
-description = "An Opus audio decoder in pure Rust, without dependencies"
+description = "An Opus audio encoder and decoder in pure Rust, without dependencies"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Xzpy909/opus-tracer"
-keywords = ["opus", "audio", "decoder", "codec", "ogg"]
+keywords = ["opus", "audio", "encoder", "decoder", "ogg"]
 categories = ["multimedia::audio", "multimedia::encoding"]
 exclude = ["/assets", "/tests", "/CLAUDE.md"]
 

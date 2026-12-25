@@ -12,6 +12,12 @@ use std::f32::consts::{FRAC_1_SQRT_2, SQRT_2};
 /// One collapse mask per band and channel.
 pub type CollapseMasks = [[u8; 2]; NB_BANDS];
 
+/// Maps of block masks when pairs of short blocks merge or split.
+pub const INTERLEAVE: [u32; 16] = [0, 1, 1, 1, 2, 3, 3, 3, 2, 3, 3, 3, 2, 3, 3, 3];
+pub const DEINTERLEAVE: [u32; 16] = [
+    0x00, 0x03, 0x0C, 0x0F, 0x30, 0x33, 0x3C, 0x3F, 0xC0, 0xC3, 0xCC, 0xCF, 0xF0, 0xF3, 0xFC, 0xFF,
+];
+
 struct Ctx<'a, 'b> {
     rd: &'a mut RangeDecoder<'b>,
     band: usize,
@@ -33,18 +39,18 @@ struct Split {
     cost: i32,
 }
 
-fn frac_mul16(a: i32, b: i32) -> i32 {
+pub fn frac_mul16(a: i32, b: i32) -> i32 {
     (16384 + a as i16 as i32 * b as i16 as i32) >> 15
 }
 
 /// Integer cosine whose rounding is part of the format.
-fn bitexact_cos(x: i32) -> i32 {
+pub fn bitexact_cos(x: i32) -> i32 {
     let x2 = (4096 + x * x) >> 13;
     let poly = frac_mul16(x2, -7651 + frac_mul16(x2, 8277 + frac_mul16(-626, x2)));
     1 + (32767 - x2) + poly
 }
 
-fn bitexact_log2tan(sin: i32, cos: i32) -> i32 {
+pub fn bitexact_log2tan(sin: i32, cos: i32) -> i32 {
     let log = |v: i32| 32 - (v as u32).leading_zeros() as i32;
     let (lc, ls) = (log(cos), log(sin));
     let poly = |v: i32| frac_mul16(v, frac_mul16(v, -2597) + 7932);
@@ -55,7 +61,7 @@ fn isqrt(v: u32) -> i32 {
     (v as f64).sqrt() as i32
 }
 
-fn haar(x: &mut [f32], stride: usize) {
+pub fn haar(x: &mut [f32], stride: usize) {
     for block in x.chunks_exact_mut(2 * stride) {
         let (a, b) = block.split_at_mut(stride);
         for (a, b) in a.iter_mut().zip(b) {
@@ -81,7 +87,7 @@ fn block_order(stride: usize, hadamard: bool) -> [usize; 16] {
     out
 }
 
-fn deinterleave(x: &mut [f32], stride: usize, hadamard: bool) {
+pub fn deinterleave(x: &mut [f32], stride: usize, hadamard: bool) {
     let mut tmp = [0f32; MAX_N];
     let n0 = x.len() / stride;
     for (i, &at) in block_order(stride, hadamard)[..stride].iter().enumerate() {
@@ -95,7 +101,7 @@ fn deinterleave(x: &mut [f32], stride: usize, hadamard: bool) {
     x.copy_from_slice(&tmp[..x.len()]);
 }
 
-fn interleave(x: &mut [f32], stride: usize, hadamard: bool) {
+pub fn interleave(x: &mut [f32], stride: usize, hadamard: bool) {
     let mut tmp = [0f32; MAX_N];
     let n0 = x.len() / stride;
     for (i, &at) in block_order(stride, hadamard)[..stride].iter().enumerate() {
@@ -107,26 +113,26 @@ fn interleave(x: &mut [f32], stride: usize, hadamard: bool) {
 }
 
 /// Splits `budget` between mid and side according to `delta`.
-fn split_budget(budget: i32, delta: i32) -> (i32, i32) {
+pub fn split_budget(budget: i32, delta: i32) -> (i32, i32) {
     let mid = ((budget - delta) / 2).min(budget).max(0);
     (mid, budget - mid)
 }
 
-impl Ctx<'_, '_> {
-    /// Number of steps used to quantize the split angle.
-    fn theta_steps(n: i32, budget: i32, offset: i32, pulse_cap: i32, stereo: bool) -> i32 {
-        const EXP2: [i32; 8] = [16384, 17866, 19483, 21247, 23170, 25267, 27554, 30048];
-        let dof = 2 * n - 1 - (stereo && n == 2) as i32;
-        let qb = ((budget + dof * offset) / dof)
-            .min(budget - pulse_cap - (4 << BITRES))
-            .min(8 << BITRES);
-        if qb < 1 << BITRES >> 1 {
-            1
-        } else {
-            ((EXP2[(qb & 7) as usize] >> (14 - (qb >> BITRES))) + 1) >> 1 << 1
-        }
+/// Number of steps used to quantize the split angle.
+pub fn theta_steps(n: i32, budget: i32, offset: i32, pulse_cap: i32, stereo: bool) -> i32 {
+    const EXP2: [i32; 8] = [16384, 17866, 19483, 21247, 23170, 25267, 27554, 30048];
+    let dof = 2 * n - 1 - (stereo && n == 2) as i32;
+    let qb = ((budget + dof * offset) / dof)
+        .min(budget - pulse_cap - (4 << BITRES))
+        .min(8 << BITRES);
+    if qb < 1 << BITRES >> 1 {
+        1
+    } else {
+        ((EXP2[(qb & 7) as usize] >> (14 - (qb >> BITRES))) + 1) >> 1 << 1
     }
+}
 
+impl Ctx<'_, '_> {
     #[allow(clippy::too_many_arguments)]
     fn read_split(
         &mut self,
@@ -144,7 +150,7 @@ impl Ctx<'_, '_> {
         let qn = if stereo && self.band >= self.intensity {
             1
         } else {
-            Self::theta_steps(n, *budget, offset, pulse_cap, stereo)
+            theta_steps(n, *budget, offset, pulse_cap, stereo)
         };
 
         let before = self.rd.tell_frac();
@@ -365,11 +371,6 @@ impl Ctx<'_, '_> {
         gain: f32,
         mut fill: u32,
     ) -> u32 {
-        const INTERLEAVE: [u32; 16] = [0, 1, 1, 1, 2, 3, 3, 3, 2, 3, 3, 3, 2, 3, 3, 3];
-        const DEINTERLEAVE: [u32; 16] = [
-            0x00, 0x03, 0x0C, 0x0F, 0x30, 0x33, 0x3C, 0x3F, 0xC0, 0xC3, 0xCC, 0xCF, 0xF0, 0xF3,
-            0xFC, 0xFF,
-        ];
         let n = x.len();
         if n == 1 {
             self.read_sign(x);
@@ -510,7 +511,7 @@ impl Ctx<'_, '_> {
 }
 
 /// Turns a unit-norm mid and a scaled side into unit-norm left and right.
-fn merge_stereo(x: &mut [f32], y: &mut [f32], mid: f32) {
+pub fn merge_stereo(x: &mut [f32], y: &mut [f32], mid: f32) {
     let mut cross = 0f32;
     let mut side = 0f32;
     for (&m, &s) in x.iter().zip(&*y) {

@@ -1,8 +1,9 @@
-//! Resampler from the internal SILK rate to the output rate.
+//! Resampler between the internal SILK rate and the outer rate.
 //!
 //! The filters are not normative, but their delay is (section 4.2.9); this
 //! follows the reference design so hybrid frames line up with the CELT layer.
 
+use super::enc::tables::{RESAMPLER_1_3, RESAMPLER_1_4, RESAMPLER_1_6};
 use super::math::*;
 use super::tables::*;
 
@@ -11,9 +12,12 @@ const UP2_HQ_1: [i32; 3] = [6854, 25769, 55542 - 65536];
 const FIR_12_ORDER: usize = 8;
 const DOWN_ORDER_FIR0: usize = 18;
 const DOWN_ORDER_FIR1: usize = 24;
-const MAX_FIR_ORDER: usize = 24;
-/// Longest input block processed at once: 10 ms at 16 kHz.
+const DOWN_ORDER_FIR2: usize = 36;
+const MAX_FIR_ORDER: usize = DOWN_ORDER_FIR2;
+/// Longest input block processed at once when upsampling: 10 ms at 16 kHz.
 const MAX_BATCH: usize = 160;
+/// The same when downsampling: 10 ms at 48 kHz.
+const MAX_DOWN_BATCH: usize = 480;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Method {
@@ -34,7 +38,7 @@ pub struct Resampler {
     method: Method,
     iir: [i32; 6],
     fir: [i32; MAX_FIR_ORDER],
-    delay_buf: [i16; 16],
+    delay_buf: [i16; 48],
     delay: usize,
     in_khz: usize,
     out_khz: usize,
@@ -42,16 +46,22 @@ pub struct Resampler {
 }
 
 impl Resampler {
-    /// `in_khz` is 8, 12 or 16; `out_khz` is 8, 12, 16, 24 or 48.
+    /// For the decoder: `in_khz` is 8, 12 or 16; `out_khz` is 8, 12, 16, 24 or
+    /// 48.
     pub fn new(in_khz: usize, out_khz: usize) -> Self {
         const DELAY: [[usize; 5]; 3] = [[4, 0, 2, 0, 0], [0, 9, 4, 7, 4], [0, 3, 12, 7, 7]];
-        let col = match out_khz {
-            8 => 0,
-            12 => 1,
-            16 => 2,
-            24 => 3,
-            _ => 4,
-        };
+        let delay = DELAY[in_khz / 4 - 2][rate_index(out_khz)];
+        Self::with_delay(in_khz, out_khz, delay)
+    }
+
+    /// For the encoder, where the rates swap roles.
+    pub fn for_encoder(in_khz: usize, out_khz: usize) -> Self {
+        const DELAY: [[usize; 3]; 5] = [[6, 0, 3], [0, 7, 3], [0, 1, 10], [0, 2, 6], [18, 10, 12]];
+        let delay = DELAY[rate_index(in_khz)][rate_index(out_khz)];
+        Self::with_delay(in_khz, out_khz, delay)
+    }
+
+    fn with_delay(in_khz: usize, out_khz: usize, delay: usize) -> Self {
         let down = |coefs, order, phases| Method::DownFir {
             coefs,
             order,
@@ -61,9 +71,12 @@ impl Resampler {
             (i, o) if i == o => Method::Copy,
             (i, o) if o == 2 * i => Method::Up2,
             (i, o) if o > i => Method::IirFir,
-            (16, 12) => down(&RESAMPLER_3_4, DOWN_ORDER_FIR0, 3),
-            (12, 8) => down(&RESAMPLER_2_3, DOWN_ORDER_FIR0, 2),
-            _ => down(&RESAMPLER_1_2, DOWN_ORDER_FIR1, 1),
+            (i, o) if 3 * i == 4 * o => down(&RESAMPLER_3_4, DOWN_ORDER_FIR0, 3),
+            (i, o) if 2 * i == 3 * o => down(&RESAMPLER_2_3, DOWN_ORDER_FIR0, 2),
+            (i, o) if i == 2 * o => down(&RESAMPLER_1_2, DOWN_ORDER_FIR1, 1),
+            (i, o) if i == 3 * o => down(&RESAMPLER_1_3, DOWN_ORDER_FIR2, 1),
+            (i, o) if i == 4 * o => down(&RESAMPLER_1_4, DOWN_ORDER_FIR2, 1),
+            _ => down(&RESAMPLER_1_6, DOWN_ORDER_FIR2, 1),
         };
         let up2x = (method == Method::IirFir) as u32;
         let (fin, fout) = (in_khz as i32 * 1000, out_khz as i32 * 1000);
@@ -75,8 +88,8 @@ impl Resampler {
             method,
             iir: [0; 6],
             fir: [0; MAX_FIR_ORDER],
-            delay_buf: [0; 16],
-            delay: DELAY[in_khz / 4 - 2][col],
+            delay_buf: [0; 48],
+            delay,
             in_khz,
             out_khz,
             inv_ratio_q16,
@@ -156,7 +169,7 @@ impl Resampler {
     ) {
         let (ar, fir) = coefs.split_at(2);
         let half = order / 2;
-        let mut buf = [0i32; MAX_BATCH + MAX_FIR_ORDER];
+        let mut buf = [0i32; MAX_DOWN_BATCH + MAX_FIR_ORDER];
         buf[..order].copy_from_slice(&self.fir[..order]);
         let mut out = out.iter_mut();
         for block in input.chunks(self.in_khz * 10) {
@@ -194,6 +207,16 @@ impl Resampler {
             buf.copy_within(n..n + order, 0);
         }
         self.fir[..order].copy_from_slice(&buf[..order]);
+    }
+}
+
+fn rate_index(khz: usize) -> usize {
+    match khz {
+        8 => 0,
+        12 => 1,
+        16 => 2,
+        24 => 3,
+        _ => 4,
     }
 }
 

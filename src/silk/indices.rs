@@ -25,8 +25,8 @@ pub struct Indices {
 /// Parsing context carried between frames of one channel.
 #[derive(Clone, Copy, Default)]
 pub struct PrevCoded {
-    signal_type: SignalType,
-    lag: i32,
+    pub signal_type: SignalType,
+    pub lag: i32,
 }
 
 pub fn read_indices(
@@ -115,7 +115,7 @@ pub fn read_indices(
     ix
 }
 
-const SHELL_LEN: usize = 16;
+pub const SHELL_LEN: usize = 16;
 
 pub fn read_pulses(
     rd: &mut RangeDecoder,

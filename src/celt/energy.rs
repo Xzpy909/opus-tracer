@@ -7,6 +7,24 @@ use crate::range::RangeDecoder;
 
 pub type Energies = [[f32; NB_BANDS]; 2];
 
+/// Weight of the previous frame when predicting energies, per frame size.
+pub const PRED: [f32; 4] = [
+    29440.0 / 32768.0,
+    26112.0 / 32768.0,
+    21248.0 / 32768.0,
+    16384.0 / 32768.0,
+];
+/// Decay of the prediction from the band below, per frame size.
+pub const BETA: [f32; 4] = [
+    30147.0 / 32768.0,
+    22282.0 / 32768.0,
+    12124.0 / 32768.0,
+    6554.0 / 32768.0,
+];
+pub const BETA_INTRA: f32 = 4915.0 / 32768.0;
+/// Shape of the symbol used when fewer than 15 bits are left.
+pub const SMALL_ICDF: [u8; 3] = [2, 1, 0];
+
 /// Two-sided geometric distribution with a guaranteed minimum probability.
 fn laplace(rd: &mut RangeDecoder, fs0: u32, decay: u32) -> i32 {
     let fm = rd.decode(1 << 15);
@@ -46,20 +64,8 @@ pub fn read_coarse(
     lm: usize,
     intra: bool,
 ) {
-    const PRED: [f32; 4] = [
-        29440.0 / 32768.0,
-        26112.0 / 32768.0,
-        21248.0 / 32768.0,
-        16384.0 / 32768.0,
-    ];
-    const BETA: [f32; 4] = [
-        30147.0 / 32768.0,
-        22282.0 / 32768.0,
-        12124.0 / 32768.0,
-        6554.0 / 32768.0,
-    ];
     let (coef, beta) = if intra {
-        (0.0, 4915.0 / 32768.0)
+        (0.0, BETA_INTRA)
     } else {
         (PRED[lm], BETA[lm])
     };
@@ -76,7 +82,7 @@ pub fn read_coarse(
                     (model[2 * i + 1] as u32) << 6,
                 )
             } else if left >= 2 {
-                let s = rd.icdf(&[2, 1, 0], 2) as i32;
+                let s = rd.icdf(&SMALL_ICDF, 2) as i32;
                 (s >> 1) ^ -(s & 1)
             } else if left >= 1 {
                 -(rd.bit_logp(1) as i32)

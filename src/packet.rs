@@ -205,6 +205,77 @@ impl<'a> Packet<'a> {
     }
 }
 
+/// First byte of a packet, without the code for the number of frames.
+pub(crate) fn toc(mode: Mode, bandwidth: Bandwidth, frame_units: usize, channels: usize) -> u8 {
+    let period = frame_units.ilog2() as u8;
+    let bandwidth = bandwidth as u8;
+    let config = match mode {
+        // 60 ms comes after 40 ms.
+        Mode::Silk => bandwidth << 2 | (period - 2 + (frame_units == 24) as u8),
+        Mode::Hybrid => 12 | (bandwidth - Bandwidth::SuperWide as u8) << 1 | (period - 2),
+        Mode::Celt => 16 | bandwidth.saturating_sub(1) << 2 | period,
+    };
+    config << 3 | ((channels == 2) as u8) << 2
+}
+
+/// Packs frames that share a first byte, padding them to `pad_to` bytes if
+/// that is given and they are shorter.
+pub(crate) fn pack(
+    out: &mut Vec<u8>,
+    toc: u8,
+    frames: &[impl AsRef<[u8]>],
+    self_delimited: bool,
+    pad_to: Option<usize>,
+) {
+    fn write_len(out: &mut Vec<u8>, len: usize) {
+        if len < 252 {
+            out.push(len as u8);
+        } else {
+            let low = 252 + (len & 3);
+            out.push(low as u8);
+            out.push(((len - low) >> 2) as u8);
+        }
+    }
+    let start = out.len();
+    let len = |i: usize| frames[i].as_ref().len();
+    let coded = |i: usize| 1 + (len(i) >= 252) as usize;
+    let last = frames.len() - 1;
+    let equal = (0..last).all(|i| len(i) == len(last));
+    let data: usize = (0..=last).map(len).sum();
+    let delimiter = if self_delimited { coded(last) } else { 0 };
+    let lengths = if equal { 0 } else { (0..last).map(coded).sum() };
+    let base = data + delimiter + lengths;
+
+    if last <= 1 && pad_to.is_none_or(|n| base + 1 >= n) {
+        let code = match last {
+            0 => 0,
+            _ if equal => 1,
+            _ => 2,
+        };
+        out.push(toc | code);
+    } else {
+        let padding = pad_to.map_or(0, |n| n.saturating_sub(base + 2));
+        out.push(toc | 3);
+        out.push(frames.len() as u8 | (!equal as u8) << 7 | ((padding > 0) as u8) << 6);
+        if padding > 0 {
+            out.resize(out.len() + (padding - 1) / 255, 255);
+            out.push(((padding - 1) % 255) as u8);
+        }
+    }
+    if !equal {
+        (0..last).for_each(|i| write_len(out, len(i)));
+    }
+    if self_delimited {
+        write_len(out, len(last));
+    }
+    for frame in frames {
+        out.extend_from_slice(frame.as_ref());
+    }
+    if let Some(n) = pad_to {
+        out.resize(out.len().max(start + n), 0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +328,32 @@ mod tests {
         assert_eq!((p.channels(), p.samples(8000)), (1, 480));
         let p = Packet::parse(&[0x70]).unwrap();
         assert_eq!((p.mode(), p.bandwidth()), (Mode::Hybrid, Bandwidth::Full));
+    }
+
+    #[test]
+    fn packed_frames_parse_back() {
+        let modes = [
+            (Mode::Silk, Bandwidth::Medium, 24),
+            (Mode::Hybrid, Bandwidth::Full, 8),
+            (Mode::Celt, Bandwidth::Narrow, 1),
+        ];
+        let sizes: [&[usize]; 6] = [&[1], &[300], &[7, 7], &[3, 252], &[251, 0, 700], &[5; 6]];
+        for (i, sizes) in sizes.iter().enumerate() {
+            let (mode, bandwidth, units) = modes[i % 3];
+            let frames: Vec<Vec<u8>> = sizes.iter().map(|&n| vec![n as u8; n]).collect();
+            let shortest: usize = sizes.iter().sum();
+            for pad_to in [None, Some(1), Some(shortest + 9), Some(shortest + 600)] {
+                let toc = toc(mode, bandwidth, units, 1 + i % 2);
+                let mut out = Vec::new();
+                pack(&mut out, toc, &frames, false, pad_to);
+                if let Some(n) = pad_to.filter(|&n| n > shortest) {
+                    assert_eq!(out.len(), n);
+                }
+                let packet = Packet::parse(&out).unwrap();
+                assert_eq!((packet.mode(), packet.bandwidth()), (mode, bandwidth));
+                assert_eq!(packet.channels(), 1 + i % 2);
+                assert!(packet.frames().eq(&frames));
+            }
+        }
     }
 }

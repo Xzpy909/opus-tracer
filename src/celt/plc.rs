@@ -37,7 +37,7 @@ fn autocorr<const N: usize>(x: &[f32]) -> [f32; N] {
 }
 
 /// Levinson-Durbin recursion.
-fn lpc(ac: &[f32], out: &mut [f32]) {
+pub fn lpc(ac: &[f32], out: &mut [f32]) {
     out.fill(0.0);
     let mut error = ac[0];
     if error <= 1e-10 {

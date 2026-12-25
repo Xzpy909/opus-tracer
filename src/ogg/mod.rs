@@ -1,9 +1,11 @@
-//! Reading of Ogg Opus files (RFC 7845).
+//! Ogg Opus files (RFC 7845).
 
 mod header;
 mod page;
+mod writer;
 
 pub use header::{OpusHead, OpusTags};
+pub use writer::OggOpusWriter;
 
 use crate::multistream::MultistreamDecoder;
 use crate::packet::Packet;

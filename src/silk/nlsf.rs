@@ -11,14 +11,14 @@ pub const MAX_ORDER: usize = 16;
 /// Two-stage vector quantizer tables for one LPC order.
 pub struct Codebook {
     pub order: usize,
-    quant_step_q16: i32,
-    cb1_q8: &'static [u8],
-    cb1_weight_q9: &'static [i16],
-    cb1_icdf: &'static [[u8; 32]; 2],
+    pub quant_step_q16: i32,
+    pub cb1_q8: &'static [u8],
+    pub cb1_weight_q9: &'static [i16],
+    pub cb1_icdf: &'static [[u8; 32]; 2],
     select: &'static [u8],
-    cb2_icdf: &'static [[u8; 9]; 8],
+    pub cb2_icdf: &'static [[u8; 9]; 8],
     pred_q8: &'static [u8],
-    delta_min_q15: &'static [i32],
+    pub delta_min_q15: &'static [i32],
 }
 
 pub static CODEBOOK_NB_MB: Codebook = Codebook {
@@ -48,13 +48,13 @@ pub static CODEBOOK_WB: Codebook = Codebook {
 /// Quantization indices for one frame's LSFs.
 #[derive(Clone, Copy, Default)]
 pub struct NlsfIndices {
-    stage1: usize,
-    stage2: [i8; MAX_ORDER],
+    pub stage1: usize,
+    pub stage2: [i8; MAX_ORDER],
 }
 
 impl Codebook {
     /// Stage-2 PDF index and prediction weight of coefficient `i`.
-    fn select(&self, stage1: usize, i: usize) -> (usize, i32) {
+    pub fn select(&self, stage1: usize, i: usize) -> (usize, i32) {
         let entry = self.select[(stage1 * self.order + i) / 2] >> ((i & 1) * 4);
         let list = (entry & 1) as usize * (self.order - 1);
         // The last coefficient has no successor to be predicted from, so its
@@ -100,7 +100,7 @@ impl Codebook {
 }
 
 /// Enforces the minimum spacing between neighbouring LSFs (4.2.7.5.4).
-fn stabilize(nlsf: &mut [i16], delta_min: &[i32]) {
+pub fn stabilize(nlsf: &mut [i16], delta_min: &[i32]) {
     let l = nlsf.len();
     for _ in 0..20 {
         let mut min_diff = i32::MAX;
@@ -237,7 +237,7 @@ fn next_chirp(chirp: i32, minus_one: i32) -> i32 {
     chirp.wrapping_add(rshift_round(chirp.wrapping_mul(minus_one), 16))
 }
 
-fn bwexpander_32(a: &mut [i32], mut chirp_q16: i32) {
+pub fn bwexpander_32(a: &mut [i32], mut chirp_q16: i32) {
     let minus_one = chirp_q16 - 65536;
     for v in a {
         *v = smulww(chirp_q16, *v);

@@ -27,7 +27,7 @@ static PVQ_U: [[u32; COLS]; ROWS] = {
     u
 };
 
-fn pvq_u(n: usize, k: usize) -> u32 {
+pub fn pvq_u(n: usize, k: usize) -> u32 {
     PVQ_U[n.min(k)][n.max(k)]
 }
 

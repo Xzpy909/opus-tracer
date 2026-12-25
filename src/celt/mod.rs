@@ -3,8 +3,9 @@
 
 mod alloc;
 mod bands;
+pub mod enc;
 mod energy;
-mod mdct;
+pub mod mdct;
 mod plc;
 mod postfilter;
 mod pvq;

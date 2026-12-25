@@ -1,7 +1,7 @@
-//! Ogg page and packet extraction (RFC 3533).
+//! Ogg pages and the packets on them (RFC 3533).
 
 use crate::Error;
-use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 
 const HEADER: usize = 27;
 /// Largest page: header, segment table and 255 full segments.
@@ -52,6 +52,94 @@ impl Page {
 
     pub fn end(&self) -> u64 {
         self.offset + (HEADER + self.lacing.len() + self.body.len()) as u64
+    }
+}
+
+const CONTINUED: u8 = 1;
+const FIRST: u8 = 2;
+const LAST: u8 = 4;
+
+/// Gathers packets into pages.
+pub struct PageWriter<W> {
+    out: W,
+    serial: u32,
+    sequence: u32,
+    lacing: Vec<u8>,
+    body: Vec<u8>,
+    /// Position of the end of the last packet completed on this page.
+    granule: Option<u64>,
+    continued: bool,
+}
+
+impl<W: Write> PageWriter<W> {
+    pub fn new(out: W, serial: u32) -> Self {
+        PageWriter {
+            out,
+            serial,
+            sequence: 0,
+            lacing: Vec::new(),
+            body: Vec::new(),
+            granule: None,
+            continued: false,
+        }
+    }
+
+    /// Number of segments and bytes waiting.
+    pub fn pending(&self) -> (usize, usize) {
+        (self.lacing.len(), self.body.len())
+    }
+
+    /// Adds a packet that ends at position `granule`.
+    pub fn push(&mut self, packet: &[u8], granule: u64) -> Result<(), Error> {
+        let mut rest = packet;
+        loop {
+            if self.lacing.len() == 255 {
+                let unfinished = rest.len() < packet.len();
+                self.flush(false)?;
+                self.continued = unfinished;
+            }
+            let (segment, tail) = rest.split_at(rest.len().min(255));
+            self.lacing.push(segment.len() as u8);
+            self.body.extend_from_slice(segment);
+            rest = tail;
+            if segment.len() < 255 {
+                self.granule = Some(granule);
+                return Ok(());
+            }
+        }
+    }
+
+    /// Writes out the page.
+    pub fn flush(&mut self, last: bool) -> Result<(), Error> {
+        let mut flags = if self.continued { CONTINUED } else { 0 };
+        if self.sequence == 0 {
+            flags |= FIRST;
+        }
+        if last {
+            flags |= LAST;
+        }
+        let mut page = Vec::with_capacity(HEADER + self.lacing.len() + self.body.len());
+        page.extend_from_slice(b"OggS\0");
+        page.push(flags);
+        page.extend_from_slice(&self.granule.unwrap_or(u64::MAX).to_le_bytes());
+        page.extend_from_slice(&self.serial.to_le_bytes());
+        page.extend_from_slice(&self.sequence.to_le_bytes());
+        page.extend_from_slice(&[0; 4]);
+        page.push(self.lacing.len() as u8);
+        page.append(&mut self.lacing);
+        page.append(&mut self.body);
+        let crc = crc(&page);
+        page[22..26].copy_from_slice(&crc.to_le_bytes());
+        self.out.write_all(&page)?;
+        self.sequence = self.sequence.wrapping_add(1);
+        self.granule = None;
+        self.continued = false;
+        Ok(())
+    }
+
+    pub fn into_inner(mut self) -> Result<W, Error> {
+        self.out.flush()?;
+        Ok(self.out)
     }
 }
 
@@ -304,6 +392,26 @@ pub mod tests {
         bad[20] ^= 1;
         assert_eq!(packets(&bad, 1000), [Vec::<u8>::new()]);
         assert_eq!(packets(&data[..at], 1000), [vec![1, 2]]);
+    }
+
+    #[test]
+    fn written_pages_read_back() {
+        let sizes = [0, 1, 254, 255, 256, 510, 70_000, 65_025, 3];
+        let sent: Vec<Vec<u8>> = sizes.iter().map(|&n| vec![n as u8; n]).collect();
+        let mut writer = PageWriter::new(Vec::new(), 9);
+        for (i, packet) in sent.iter().enumerate() {
+            writer.push(packet, i as u64).unwrap();
+        }
+        writer.flush(true).unwrap();
+        let data = writer.into_inner().unwrap();
+        assert_eq!(packets(&data, 100_000), sent);
+        let mut reader = PageReader::new(&data[..]);
+        let mut pages = Vec::new();
+        while let Some(page) = reader.next_before(u64::MAX).unwrap() {
+            pages.push((page.first, page.last, page.granule));
+        }
+        assert_eq!(pages[0], (true, false, Some(5)));
+        assert_eq!(pages.last(), Some(&(false, true, Some(8))));
     }
 
     #[test]

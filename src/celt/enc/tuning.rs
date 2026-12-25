@@ -41,13 +41,13 @@ tuning! {
     /// Largest share that joint stereo may save.
     vbr_stereo_max: f32 = 0.8,
     /// Joint stereo saving that changes nothing.
-    vbr_stereo_offset: f32 = 0.0,
+    vbr_stereo_offset: f32 = 0.1,
     /// Usual cost of the boosts, in 1/8 bit for 2.5 ms.
     vbr_boost_offset: f32 = 19.0,
     /// Effect of the strength of transients.
-    vbr_transient_gain: f32 = 0.3,
+    vbr_transient_gain: f32 = 1.0,
     /// Strength of transients that changes nothing.
-    vbr_transient_offset: f32 = -0.07,
+    vbr_transient_offset: f32 = 0.044,
     /// Effect of tonality, in bits for each bin.
     vbr_tonal_gain: f32 = 1.2,
     /// Tonality that counts as none.
@@ -93,7 +93,7 @@ tuning! {
     /// Tilt below 64 kb/s.
     trim_low_rate: f32 = 4.0,
     /// Tilt from 80 kb/s on.
-    trim_high_rate: f32 = 5.5,
+    trim_high_rate: f32 = 5.0,
     /// Effect of correlation between channels.
     trim_stereo: f32 = 0.75,
     /// Slope of the spectrum that changes nothing.
@@ -101,7 +101,7 @@ tuning! {
     /// Slope of the spectrum for a step of the tilt.
     trim_slope: f32 = 6.0,
     /// Largest effect of the slope.
-    trim_slope_max: f32 = 1.5,
+    trim_slope_max: f32 = 2.0,
     /// Effect of the strength of transients.
     trim_transient: f32 = 2.0,
     /// Effect of the slope of tonality.
@@ -128,19 +128,4 @@ tuning! {
     transient_floor: f32 = 42.0,
     /// Average rise of the band energies that calls for short blocks.
     transient_jump: f32 = 1.0,
-}
-
-impl Tuning {
-    /// The constants of libopus 1.5.2, with which the packets are the same as
-    /// those of its scalar build.
-    pub fn libopus() -> Self {
-        Tuning {
-            vbr_stereo_offset: 0.1,
-            vbr_transient_gain: 1.0,
-            vbr_transient_offset: 0.044,
-            trim_high_rate: 5.0,
-            trim_slope_max: 2.0,
-            ..Tuning::default()
-        }
-    }
 }

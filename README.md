@@ -98,13 +98,11 @@ encoder's range coder state after every packet. The vectors are at
 <https://opus-codec.org/testvectors/>. They are too large to keep here;
 `decode_bit` produces the files that the reference `opus_compare` tool checks.
 
-The encoder is a port of the floating-point encoder of libopus 1.5.2, with five
-constants changed to bring music closer to the original at the same size. With
-the constants of libopus, in some 80 combinations of settings, on several of
-the test vectors, its packets were byte for byte those of libopus built without
-SIMD code, except in one: surround sound at the highest constant bitrate keeps
-its full bandwidth here. The tests check that the decoder reaches the encoder's
-range coder state.
+The encoder is a port of the floating-point encoder of libopus 1.5.2. In some
+80 combinations of settings, on several of the test vectors, its packets were
+byte for byte those of libopus built without SIMD code, except in one: surround
+sound at the highest constant bitrate keeps its full bandwidth here. The
+tests check that the decoder reaches the encoder's range coder state.
 
 It takes 1.5 to 1.8 times as long as libopus with SIMD code, which is still
 over 40 times faster than real time for stereo on one core. The neural

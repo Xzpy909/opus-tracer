@@ -244,23 +244,12 @@ impl Channel {
     }
 
     fn dequantize_gains(&mut self, ix: &Indices, ctrl: &mut Control, cond: CondCoding) {
-        let mut index = self.last_gain_index;
-        for k in 0..self.nb_subfr {
-            if k == 0 && cond != CondCoding::Conditional {
-                index = ix.gains[0].max(index - 16);
-            } else {
-                let delta = ix.gains[k] - 4;
-                let threshold = 8 + index;
-                index += if delta > threshold {
-                    2 * delta - threshold
-                } else {
-                    delta
-                };
-            }
-            index = index.clamp(0, 63);
-            ctrl.gains_q16[k] = log2lin((smulwb(0x1D1C71, index) + 2090).min(3967));
-        }
-        self.last_gain_index = index;
+        dequantize_gains(
+            &mut ctrl.gains_q16[..self.nb_subfr],
+            &ix.gains,
+            &mut self.last_gain_index,
+            cond == CondCoding::Conditional,
+        );
     }
 
     fn dequantize_pitch(&self, ix: &Indices, ctrl: &mut Control) {
@@ -378,6 +367,30 @@ impl Channel {
             lpc_q14.copy_within(len..len + MAX_ORDER, 0);
         }
         self.lpc_state_q14.copy_from_slice(&lpc_q14[..MAX_ORDER]);
+    }
+}
+
+/// Gain in Q16 of a quantization index.
+pub fn gain_q16(index: i32) -> i32 {
+    log2lin((smulwb(0x1D1C71, index) + 2090).min(3967))
+}
+
+/// Dequantizes the subframe gains; `index` carries over between frames.
+pub fn dequantize_gains(out: &mut [i32], ix: &[i32], index: &mut i32, conditional: bool) {
+    for (k, (g, &ix)) in out.iter_mut().zip(ix).enumerate() {
+        if k == 0 && !conditional {
+            *index = ix.max(*index - 16);
+        } else {
+            let delta = ix - 4;
+            let threshold = 8 + *index;
+            *index += if delta > threshold {
+                2 * delta - threshold
+            } else {
+                delta
+            };
+        }
+        *index = (*index).clamp(0, 63);
+        *g = gain_q16(*index);
     }
 }
 

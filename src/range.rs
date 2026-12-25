@@ -27,6 +27,17 @@ pub fn ilog(v: u32) -> i32 {
     32 - v.leading_zeros() as i32
 }
 
+/// Bits used by a coder in 1/8 bit units, rounded up.
+#[inline]
+pub fn tell_frac(nbits_total: i32, rng: u32) -> i32 {
+    const CORRECTION: [u32; 8] = [35733, 38967, 42495, 46340, 50535, 55109, 60097, 65535];
+    let l = ilog(rng);
+    let r = rng >> (l - 16);
+    let mut b = (r >> 12) - 8;
+    b += (r > CORRECTION[b as usize]) as u32;
+    (nbits_total << 3) - ((l << 3) + b as i32)
+}
+
 impl<'a> RangeDecoder<'a> {
     pub fn new(buf: &'a [u8]) -> Self {
         let mut d = Self {
@@ -108,12 +119,7 @@ impl<'a> RangeDecoder<'a> {
     /// Bits consumed so far in 1/8 bit units, rounded up.
     #[inline]
     pub fn tell_frac(&self) -> i32 {
-        const CORRECTION: [u32; 8] = [35733, 38967, 42495, 46340, 50535, 55109, 60097, 65535];
-        let l = ilog(self.rng);
-        let r = self.rng >> (l - 16);
-        let mut b = (r >> 12) - 8;
-        b += (r > CORRECTION[b as usize]) as u32;
-        (self.nbits_total << 3) - ((l << 3) + b as i32)
+        tell_frac(self.nbits_total, self.rng)
     }
 
     /// Cumulative frequency of the next symbol in a context with total `ft`.

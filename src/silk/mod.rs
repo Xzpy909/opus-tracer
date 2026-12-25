@@ -4,8 +4,9 @@
 
 mod channel;
 mod cng;
+pub mod enc;
 mod indices;
-mod math;
+pub mod math;
 mod nlsf;
 mod plc;
 mod resampler;

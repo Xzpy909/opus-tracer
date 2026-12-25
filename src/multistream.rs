@@ -10,9 +10,9 @@ const SILENT: u8 = 255;
 /// 5.1.1 of RFC 7845.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelMapping {
-    streams: usize,
-    coupled: usize,
-    table: Vec<u8>,
+    pub(crate) streams: usize,
+    pub(crate) coupled: usize,
+    pub(crate) table: Vec<u8>,
 }
 
 impl ChannelMapping {

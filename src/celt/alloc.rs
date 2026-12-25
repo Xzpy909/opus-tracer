@@ -33,7 +33,32 @@ pub struct AllocParams<'a> {
     pub caps: &'a [i32; NB_BANDS],
 }
 
-fn width(j: usize) -> i32 {
+/// Where the choices made while allocating come from: a decoder reads them,
+/// an encoder makes and writes them.
+pub trait Choices {
+    /// Whether band `coded - 1`, which would get `bits`, is the last one
+    /// worth coding.
+    fn stop_at(&mut self, coded: usize, bits: i32) -> bool;
+    /// First band coded in intensity stereo, `start..=coded`.
+    fn intensity(&mut self, start: usize, coded: usize) -> usize;
+    fn dual_stereo(&mut self) -> bool;
+}
+
+impl Choices for RangeDecoder<'_> {
+    fn stop_at(&mut self, _: usize, _: i32) -> bool {
+        self.bit_logp(1)
+    }
+
+    fn intensity(&mut self, start: usize, coded: usize) -> usize {
+        start + self.uint((coded + 1 - start) as u32) as usize
+    }
+
+    fn dual_stereo(&mut self) -> bool {
+        self.bit_logp(1)
+    }
+}
+
+pub fn width(j: usize) -> i32 {
     (EBANDS[j + 1] - EBANDS[j]) as i32
 }
 
@@ -43,7 +68,7 @@ pub fn caps(lm: usize, channels: usize) -> [i32; NB_BANDS] {
     std::array::from_fn(|i| ((row[i] as i32 + 64) * channels as i32 * (width(i) << lm)) >> 2)
 }
 
-pub fn allocate(rd: &mut RangeDecoder, p: &AllocParams) -> Allocation {
+pub fn allocate(choices: &mut impl Choices, p: &AllocParams) -> Allocation {
     let (start, end, lm) = (p.start, p.end, p.lm);
     let c = p.channels as i32;
     let floor = c << BITRES;
@@ -180,7 +205,7 @@ pub fn allocate(rd: &mut RangeDecoder, p: &AllocParams) -> Allocation {
         let rem = (left - span(coded) * per_bin - span(j)).max(0);
         let mut band_bits = bits[j] + per_bin * width(j) + rem;
         if band_bits >= thresh[j].max(floor + (1 << BITRES)) {
-            if rd.bit_logp(1) {
+            if choices.stop_at(coded, band_bits) {
                 break;
             }
             sum += 1 << BITRES;
@@ -197,7 +222,7 @@ pub fn allocate(rd: &mut RangeDecoder, p: &AllocParams) -> Allocation {
     }
 
     let intensity = if intensity_rsv > 0 {
-        start + rd.uint((coded + 1 - start) as u32) as usize
+        choices.intensity(start, coded)
     } else {
         0
     };
@@ -205,7 +230,7 @@ pub fn allocate(rd: &mut RangeDecoder, p: &AllocParams) -> Allocation {
         total += dual_rsv;
         dual_rsv = 0;
     }
-    let dual_stereo = dual_rsv > 0 && rd.bit_logp(1);
+    let dual_stereo = dual_rsv > 0 && choices.dual_stereo();
 
     // Spread what is left over the coded bands.
     let mut left = total - sum;

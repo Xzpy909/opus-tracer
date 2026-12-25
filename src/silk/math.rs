@@ -146,3 +146,31 @@ pub fn sum_sqr_shift(x: &[i16]) -> (i32, i32) {
     let shift = (first as i32 + 3 - bound.leading_zeros() as i32).max(0);
     (run(0, shift as u32) as i32, shift)
 }
+
+/// Accumulates `a` times the high half of `b`.
+#[inline]
+pub fn smlawt(acc: i32, a: i32, b: i32) -> i32 {
+    acc.wrapping_add(((a as i64 * (b >> 16) as i64) >> 16) as i32)
+}
+
+/// Approximates `128 * log2(x)`.
+pub fn lin2log(x: i32) -> i32 {
+    let lz = x.leading_zeros() as i32;
+    let frac = ((x as u32).rotate_right((24 - lz).rem_euclid(32) as u32) & 0x7f) as i32;
+    smlawb(frac, frac * (128 - frac), 179) + ((31 - lz) << 7)
+}
+
+/// Logistic function: Q5 in, Q15 out.
+pub fn sigm_q15(x_q5: i32) -> i32 {
+    const SLOPE_Q10: [i32; 6] = [237, 153, 73, 30, 12, 7];
+    const POS_Q15: [i32; 6] = [16384, 23955, 28861, 31213, 32178, 32548];
+    const NEG_Q15: [i32; 6] = [16384, 8812, 3906, 1554, 589, 219];
+    let abs = x_q5.abs();
+    let i = (abs >> 5) as usize;
+    match (x_q5 < 0, i < 6) {
+        (true, false) => 0,
+        (true, true) => NEG_Q15[i] - SLOPE_Q10[i] * (abs & 31),
+        (false, false) => 32767,
+        (false, true) => POS_Q15[i] + SLOPE_Q10[i] * (abs & 31),
+    }
+}

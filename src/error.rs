@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// Why a stream could not be decoded.
+/// Why a stream could not be decoded or encoded.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
@@ -13,9 +13,13 @@ pub enum Error {
     /// The output slice cannot hold the packet, or, when concealing, its
     /// length is not a multiple of 2.5 ms.
     InvalidOutputLength,
+    /// The input does not last 2.5, 5, 10, 20, 40, 60, 80, 100 or 120 ms.
+    InvalidFrameSize,
+    /// The output slice is too small for any packet.
+    OutputTooSmall,
     /// The Ogg container or one of its Opus headers is damaged.
     InvalidOgg(&'static str),
-    /// The underlying reader failed.
+    /// The underlying reader or writer failed.
     Io(std::io::Error),
 }
 
@@ -26,6 +30,8 @@ impl fmt::Display for Error {
             Error::InvalidChannelLayout => f.write_str("invalid channel layout"),
             Error::InvalidPacket => f.write_str("invalid Opus packet"),
             Error::InvalidOutputLength => f.write_str("invalid output buffer length"),
+            Error::InvalidFrameSize => f.write_str("invalid frame size"),
+            Error::OutputTooSmall => f.write_str("output buffer too small for a packet"),
             Error::InvalidOgg(what) => write!(f, "invalid Ogg Opus stream: {what}"),
             Error::Io(e) => e.fmt(f),
         }

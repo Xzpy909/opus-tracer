@@ -65,10 +65,31 @@ impl OpusHead {
         })
     }
 
+    /// The packet that [`parse`](Self::parse) reads.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mapping = &self.mapping;
+        let mut out = b"OpusHead\x01".to_vec();
+        out.push(mapping.channels() as u8);
+        out.extend_from_slice(&self.pre_skip.to_le_bytes());
+        out.extend_from_slice(&self.input_sample_rate.to_le_bytes());
+        out.extend_from_slice(&self.output_gain.to_le_bytes());
+        out.push(self.mapping_family);
+        if self.mapping_family != 0 {
+            out.extend_from_slice(&[mapping.streams as u8, mapping.coupled as u8]);
+            out.extend_from_slice(&mapping.table);
+        }
+        out
+    }
+
     /// Number of output channels.
     pub fn channels(&self) -> usize {
         self.mapping.channels()
     }
+}
+
+fn push_string(out: &mut Vec<u8>, s: &str) {
+    out.extend_from_slice(&(s.len() as u32).to_le_bytes());
+    out.extend_from_slice(s.as_bytes());
 }
 
 /// Metadata of a stream.
@@ -111,6 +132,23 @@ impl OpusTags {
         parse().ok_or(bad)
     }
 
+    /// The packet that [`parse`](Self::parse) reads.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = b"OpusTags".to_vec();
+        push_string(&mut out, &self.vendor);
+        let count = self.comments.len() as u32;
+        out.extend_from_slice(&count.to_le_bytes());
+        for comment in &self.comments {
+            push_string(&mut out, comment);
+        }
+        out
+    }
+
+    /// Adds the comment `name=value`.
+    pub fn add(&mut self, name: &str, value: &str) {
+        self.comments.push(format!("{name}={value}"));
+    }
+
     /// Value of the first comment called `name`, ignoring ASCII case.
     pub fn get(&self, name: &str) -> Option<&str> {
         self.comments
@@ -131,11 +169,14 @@ mod tests {
         let head = OpusHead::parse(stereo).unwrap();
         assert_eq!((head.channels(), head.pre_skip), (2, 312));
         assert_eq!((head.input_sample_rate, head.output_gain), (48000, -256));
+        assert_eq!(head.to_bytes(), stereo);
         for n in 0..stereo.len() {
             assert!(OpusHead::parse(&stereo[..n]).is_err());
         }
         let surround = b"OpusHead\x01\x06\0\0\0\0\0\0\0\0\x01\x04\x02\0\x04\x01\x02\x03\x05";
-        assert_eq!(OpusHead::parse(surround).unwrap().channels(), 6);
+        let head = OpusHead::parse(surround).unwrap();
+        assert_eq!(head.channels(), 6);
+        assert_eq!(head.to_bytes(), surround);
         assert!(OpusHead::parse(&surround[..surround.len() - 1]).is_err());
         assert!(OpusHead::parse(b"OpusHead\x10\x02\0\0\0\0\0\0\0\0\0").is_err());
         assert!(OpusHead::parse(b"OpusHead\x01\x03\0\0\0\0\0\0\0\0\0").is_err());
@@ -146,6 +187,7 @@ mod tests {
         let data = b"OpusTags\x03\0\0\0abc\x02\0\0\0\x0e\0\0\0TITLE=Whiplash\x01\0\0\0x";
         let tags = OpusTags::parse(data).unwrap();
         assert_eq!(tags.vendor, "abc");
+        assert_eq!(tags.to_bytes(), data);
         assert_eq!(tags.get("title"), Some("Whiplash"));
         assert_eq!((tags.get("artist"), tags.comments.len()), (None, 2));
         for n in 0..data.len() {

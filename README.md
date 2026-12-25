@@ -7,16 +7,18 @@
 
 # opus-tracer
 
-An Opus audio decoder in Rust, with no dependencies and no unsafe code. It
-decodes; it does not encode.
+An Opus audio encoder and decoder in Rust, with no dependencies and no unsafe
+code.
 
 - The whole codec: SILK, CELT and hybrid modes, mono and stereo, all
-  bandwidths and frame sizes, at 8, 12, 16, 24 or 48 kHz output.
-- Concealment of lost packets, and recovery from in-band error correction
-  data (FEC).
+  bandwidths and frame sizes, at 8, 12, 16, 24 or 48 kHz.
+- Encoding with the sound quality of libopus, its reference implementation:
+  constant and variable bitrate, detection of speech and music, in-band error
+  correction data (FEC), and silence left out (DTX).
+- Concealment of lost packets, and recovery from FEC.
 - Surround and other multistream layouts.
-- Ogg Opus files: metadata, gain, exact start and end, duration,
-  sample-accurate seeking and chained streams.
+- Ogg Opus files, reading and writing: metadata, gain, exact start and end,
+  duration, sample-accurate seeking and chained streams.
 
 ## Usage
 
@@ -49,9 +51,40 @@ next one when the encoder included the data. For Matroska and WebM,
 Surround channels come out in Vorbis order. For 5.1 that is left, centre,
 right, rear left, rear right, LFE.
 
-There are two command line examples:
+Writing an `.opus` file:
+
+```rust
+use opus_tracer::{Application, Bitrate, EncoderOptions, OggOpusWriter, OpusTags};
+
+let mut tags = OpusTags::default();
+tags.add("TITLE", "Whiplash");
+let options = EncoderOptions {
+    bitrate: Bitrate::Bits(128_000),
+    ..Default::default()
+};
+let file = std::io::BufWriter::new(std::fs::File::create("song.opus")?);
+let mut writer = OggOpusWriter::new(file, 48000, 2, Application::Audio, options, &tags)?;
+writer.write(&samples)?; // interleaved f32, any amount at a time
+writer.finish()?;
+```
+
+The input must be at one of the five rates above. Audio at 44.1 kHz has to be
+resampled to 48 kHz first, which this library does not do.
+
+Encoding packets for another container or for the network:
+
+```rust
+let mut encoder = opus_tracer::Encoder::new(48000, 2, Application::Voip, options)?;
+let mut packet = [0u8; opus_tracer::MAX_PACKET_BYTES];
+let len = encoder.encode(&samples, &mut packet)?; // 2.5 to 120 ms
+```
+
+Lower `complexity` in the options to encode faster.
+
+There are three command line examples:
 
 ```sh
+cargo run --release --example encode_ogg song.wav song.opus 128
 cargo run --release --example decode_ogg song.opus song.f32
 cargo run --release --example decode_bit 48000 2 testvector01.bit out.raw
 ```
@@ -64,6 +97,16 @@ in mono and stereo, with a quality of 99.8 % or more at 48 kHz stereo and the
 encoder's range coder state after every packet. The vectors are at
 <https://opus-codec.org/testvectors/>. They are too large to keep here;
 `decode_bit` produces the files that the reference `opus_compare` tool checks.
+
+The encoder is a port of the floating-point encoder of libopus 1.5.2. In some
+80 combinations of settings, on several of the test vectors, its packets were
+byte for byte those of libopus built without SIMD code, except in one: surround
+sound at the highest constant bitrate keeps its full bandwidth here. The
+tests check that the decoder reaches the encoder's range coder state.
+
+It takes 1.5 to 1.8 times as long as libopus with SIMD code, which is still
+over 40 times faster than real time for stereo on one core. The neural
+network extensions of libopus (DRED, deep PLC) are not included.
 
 Ambisonics with a mixing matrix (channel mapping family 3) is not supported.
 

@@ -89,10 +89,13 @@ class Objective:
         total = 0.0
         for state in self.rates.values():
             base = state["base"]
-            nominal = self.bench.match(base["bytes"], state["nominal"], tuning, 0.003)
-            state["nominal"] = nominal
-            new = self.bench.score(nominal, tuning)
+            new = self.bench.score(state["nominal"], tuning)
             excess = math.log(new["bytes"] / base["bytes"])
+            if abs(excess) > 0.005:
+                guess = state["nominal"] / math.exp(excess)
+                state["nominal"] = self.bench.match(base["bytes"], guess, tuning, 0.003)
+                new = self.bench.score(state["nominal"], tuning)
+                excess = math.log(new["bytes"] / base["bytes"])
             for name, weight in WEIGHTS.items():
                 ratio = math.log(new[name] / base[name]) - state["slopes"][name] * excess
                 total += weight * ratio

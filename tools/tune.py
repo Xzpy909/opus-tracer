@@ -54,6 +54,15 @@ STEPS = {
     "tf_bias": 0.02,
     "tf_center": 0.2,
     "tf_change": 30,
+    "tf_change_low": 8000,
+    "vbr_temporal": 0.000002,
+    "vbr_boost_offset": 6,
+    "intensity_rate": 0.25,
+    "dual_stereo": 0.04,
+    "skip_start": 2,
+    "skip_hold": 2,
+    "spread_offset": 40,
+    "energy_hold": 0.15,
     "transient_threshold": 40,
     "transient_forward": 0.015,
     "transient_backward": 0.03,
@@ -63,7 +72,7 @@ STEPS = {
     "mask_down": 0.5,
     "mask_range": 2,
 }
-MAY_BE_NEGATIVE = {"trim_slope_offset", "trim_tonal_offset", "vbr_stereo_offset", "boost_median"}
+MAY_BE_NEGATIVE = {"trim_slope_offset", "trim_tonal_offset", "vbr_stereo_offset", "boost_median", "spread_offset"}
 # The more a term matters, the higher its weight.
 WEIGHTS = {"zimtohrli": 1.0, "zimtohrli_worst": 0.3, "mid_side": 0.3}
 

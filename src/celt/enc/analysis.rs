@@ -295,14 +295,14 @@ fn exp2(x: f32) -> f32 {
 }
 
 /// Whether coding left and right separately is cheaper than mid and side.
-pub fn prefers_dual_stereo(x: &Spectrum, lm: usize) -> bool {
+pub fn prefers_dual_stereo(x: &Spectrum, lm: usize, bias: f32) -> bool {
     let (mut lr, mut ms) = (1e-15f32, 1e-15f32);
     let n = EBANDS[13] << lm;
     for (&l, &r) in x[0][..n].iter().zip(&x[1][..n]) {
         lr += l.abs() + r.abs();
         ms += (l + r).abs() + (l - r).abs();
     }
-    ms *= 0.707107;
+    ms *= bias;
     // Mid and side need extra bits for the split angles.
     let thetas = if lm <= 1 { 5 } else { 13 };
     (2 * n + thetas) as f32 * ms > (2 * n) as f32 * lr
@@ -537,6 +537,7 @@ impl SpreadState {
         channels: usize,
         lm: usize,
         weights: &[i32; NB_BANDS],
+        offset: i32,
     ) {
         if width(end - 1) << lm <= 8 {
             self.decision = Spread::None;
@@ -586,6 +587,7 @@ impl SpreadState {
         self.tonal_average = sum;
         // Hysteresis.
         let sum = (3 * sum + (((3 - self.decision as i32) << 7) + 64) + 2) >> 2;
+        let sum = sum + offset;
         self.decision = match sum {
             i32::MIN..80 => Spread::Aggressive,
             80..256 => Spread::Normal,

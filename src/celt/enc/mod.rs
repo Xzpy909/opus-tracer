@@ -190,6 +190,7 @@ struct Allocator<'a> {
     bandwidth: usize,
     intensity: usize,
     dual_stereo: bool,
+    tuning: &'a Tuning,
 }
 
 impl Choices for Allocator<'_> {
@@ -197,11 +198,11 @@ impl Choices for Allocator<'_> {
         let j = coded - 1;
         // Some hysteresis keeps the bandwidth from flickering.
         let depth = match coded {
-            18.. if j < self.prev_coded => 7,
-            18.. => 9,
-            _ => 0,
+            18.. if j < self.prev_coded => self.tuning.skip_hold,
+            18.. => self.tuning.skip_start,
+            _ => 0.0,
         };
-        let enough = bits > ((depth * alloc::width(j)) << self.lm << BITRES) >> 4;
+        let enough = bits > (depth * (alloc::width(j) << self.lm << BITRES) as f32 / 16.0) as i32;
         let stop = coded <= self.start + 2 || (enough && j <= self.bandwidth);
         self.enc.bit_logp(stop, 1);
         stop
@@ -499,7 +500,8 @@ impl CeltEncoder {
 
         let (mut tf_flags, mut tf_select) = ([transient as usize; NB_BANDS], 0);
         if effective_bytes >= 15 * c as i32 && !hybrid && p.complexity >= 2 && !p.lfe {
-            let lambda = (20480 / effective_bytes + 2).max(self.tuning.tf_change);
+            let lambda =
+                (self.tuning.tf_change_low / effective_bytes + 2).max(self.tuning.tf_change);
             (tf_flags, tf_select) = analysis::time_frequency(
                 &x[tr.channel],
                 end,
@@ -522,7 +524,7 @@ impl CeltEncoder {
         for ch in 0..c {
             for i in start..end {
                 if (log_e[ch][i] - self.st.old_energy[ch][i]).abs() < 2.0 {
-                    log_e[ch][i] -= self.st.energy_error[ch][i] * 0.25;
+                    log_e[ch][i] -= self.st.energy_error[ch][i] * self.tuning.energy_hold;
                 }
             }
         }
@@ -566,7 +568,15 @@ impl CeltEncoder {
                 };
             } else {
                 let update_tapset = coded_gain.is_some();
-                spread.update(&x, update_tapset, end, c, lm, &dyn_alloc.spread_weight);
+                spread.update(
+                    &x,
+                    update_tapset,
+                    end,
+                    c,
+                    lm,
+                    &dyn_alloc.spread_weight,
+                    self.tuning.spread_offset,
+                );
             }
             enc.icdf(spread.decision as usize, &SPREAD_ICDF, 5);
         }
@@ -584,10 +594,13 @@ impl CeltEncoder {
         let mut dual_stereo = false;
         if c == 2 {
             if lm != 0 {
-                dual_stereo = analysis::prefers_dual_stereo(&x, lm);
+                dual_stereo = analysis::prefers_dual_stereo(&x, lm, self.tuning.dual_stereo);
             }
-            self.st.intensity =
-                analysis::choose_intensity(equiv_rate, self.st.intensity).clamp(start, end);
+            self.st.intensity = analysis::choose_intensity(
+                (equiv_rate as f32 * self.tuning.intensity_rate) as i32,
+                self.st.intensity,
+            )
+            .clamp(start, end);
         }
 
         let mut trim = 5;
@@ -726,6 +739,7 @@ impl CeltEncoder {
                 bandwidth,
                 intensity: self.st.intensity,
                 dual_stereo,
+                tuning: &self.tuning,
             },
             &AllocParams {
                 start,

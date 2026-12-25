@@ -117,6 +117,23 @@ tuning! {
     /// Least cost of a change between bands.
     tf_change: i32 = 80,
 
+    /// Extra cost of a change at low bitrates, times the bytes of the frame.
+    tf_change_low: i32 = 20480,
+
+    // What to leave out or simplify at low bitrates.
+    /// Factor for the rate that decides where intensity stereo begins.
+    intensity_rate: f32 = 1.0,
+    /// Advantage that separate channels need over mid and side.
+    dual_stereo: f32 = 0.707107,
+    /// Bits for 16 bins that keep a high band which was left out before.
+    skip_start: f32 = 9.0,
+    /// Likewise, if the band was coded before.
+    skip_hold: f32 = 7.0,
+    /// Added to the measure of peakiness. More means less spreading.
+    spread_offset: i32 = 0,
+    /// Share of the last frame's energy error that is made up for.
+    energy_hold: f32 = 0.25,
+
     // Detection of transients.
     /// Metric that calls for short blocks.
     transient_threshold: i32 = 200,

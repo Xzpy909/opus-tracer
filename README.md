@@ -20,6 +20,15 @@ code.
 - Ogg Opus files, reading and writing: metadata, gain, exact start and end,
   duration, sample-accurate seeking and chained streams.
 
+## Installation
+
+```toml
+[dependencies]
+opus-tracer = { git = "https://github.com/Xzpy909/opus-tracer", tag = "v1.0.0" }
+```
+
+Needs Rust 1.87 or later. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Usage
 
 Playing an `.opus` file:

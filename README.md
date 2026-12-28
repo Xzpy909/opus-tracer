@@ -33,8 +33,9 @@ while let Some(audio) = reader.next_audio()? {
 }
 ```
 
-The reader does its own buffering, so a plain `File` is fine. `duration()` and `seek()` need a source that can seek, and work on
-the stream being read, not across a chain.
+The reader does its own buffering, so a plain `File` is fine. `duration()` and
+`seek()` need a source that can seek, and work on the stream being read, not
+across a chain.
 
 Decoding packets from another container or from the network:
 
@@ -58,10 +59,8 @@ use opus_tracer::{Application, Bitrate, EncoderOptions, OggOpusWriter, OpusTags}
 
 let mut tags = OpusTags::default();
 tags.add("TITLE", "Whiplash");
-let options = EncoderOptions {
-    bitrate: Bitrate::Bits(128_000),
-    ..Default::default()
-};
+let mut options = EncoderOptions::default();
+options.bitrate = Bitrate::Bits(128_000);
 let file = std::io::BufWriter::new(std::fs::File::create("song.opus")?);
 let mut writer = OggOpusWriter::new(file, 48000, 2, Application::Audio, options, &tags)?;
 writer.write(&samples)?; // interleaved f32, any amount at a time
@@ -98,11 +97,13 @@ encoder's range coder state after every packet. The vectors are at
 <https://opus-codec.org/testvectors/>. They are too large to keep here;
 `decode_bit` produces the files that the reference `opus_compare` tool checks.
 
-The encoder is a port of the floating-point encoder of libopus 1.5.2. In some
-80 combinations of settings, on several of the test vectors, its packets were
-byte for byte those of libopus built without SIMD code, except in one: surround
-sound at the highest constant bitrate keeps its full bandwidth here. The
-tests check that the decoder reaches the encoder's range coder state.
+The encoder is a port of the floating-point encoder of libopus 1.5.2. Its
+packets were compared with those of libopus built without SIMD code, in 73
+combinations of settings on several of the test vectors. 99.3 % of the 25,652
+packets were the same byte for byte, and the others had the same size. One
+difference is on purpose: surround sound at the highest constant bitrate, not
+counted here, keeps its full bandwidth. The tests check that the decoder
+reaches the encoder's range coder state.
 
 It takes 1.5 to 1.8 times as long as libopus with SIMD code, which is still
 over 40 times faster than real time for stereo on one core. The neural
@@ -119,7 +120,8 @@ Ambisonics with a mixing matrix (channel mapping family 3) is not supported.
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or
 [MIT licence](LICENSE-MIT), at your option.
 
-The tables and algorithms follow the BSD-licensed reference implementation
-published with RFC 6716 (libopus). Its copyright notice is in
+The tables and algorithms follow libopus, the reference implementation
+published with RFC 6716, which is under the 3-clause BSD licence. That licence
+applies as well: its text and copyright notice are in
 [LICENSE-LIBOPUS](LICENSE-LIBOPUS) and must be kept with copies of this
 library.

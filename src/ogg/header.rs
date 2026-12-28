@@ -5,6 +5,7 @@ use crate::Error;
 
 /// Identification header of a stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct OpusHead {
     /// Samples to drop at the start of the decoder output, at 48 kHz.
     pub pre_skip: u16,
@@ -21,6 +22,20 @@ pub struct OpusHead {
 }
 
 impl OpusHead {
+    /// Describes a stream with an unknown input rate and no gain.
+    ///
+    /// For a stream made here, `pre_skip` is the encoder's `lookahead()`,
+    /// converted to 48 kHz.
+    pub fn new(mapping_family: u8, mapping: ChannelMapping, pre_skip: u16) -> Self {
+        OpusHead {
+            pre_skip,
+            input_sample_rate: 0,
+            output_gain: 0,
+            mapping_family,
+            mapping,
+        }
+    }
+
     /// Parses an `OpusHead` packet, which is also what Matroska and WebM
     /// store as codec private data.
     pub fn parse(data: &[u8]) -> Result<Self, Error> {
@@ -170,6 +185,10 @@ mod tests {
         assert_eq!((head.channels(), head.pre_skip), (2, 312));
         assert_eq!((head.input_sample_rate, head.output_gain), (48000, -256));
         assert_eq!(head.to_bytes(), stereo);
+        let mut made = OpusHead::new(0, ChannelMapping::simple(2), 312);
+        made.input_sample_rate = 48000;
+        made.output_gain = -256;
+        assert_eq!(made, head);
         for n in 0..stereo.len() {
             assert!(OpusHead::parse(&stereo[..n]).is_err());
         }

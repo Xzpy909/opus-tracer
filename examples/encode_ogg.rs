@@ -23,10 +23,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => Bitrate::Auto,
     };
     let wav = read_wav(&std::fs::read(input)?).ok_or("not a WAV file of a supported kind")?;
-    let options = EncoderOptions {
-        bitrate,
-        ..Default::default()
-    };
+    let mut options = EncoderOptions::default();
+    options.bitrate = bitrate;
     let mut writer = OggOpusWriter::new(
         BufWriter::new(File::create(output)?),
         wav.rate,

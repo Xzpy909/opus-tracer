@@ -71,17 +71,13 @@ impl<W: Write> OggOpusWriter<W> {
         let encoder = MultistreamEncoder::new(sample_rate, channels, layout, application, options)?;
         let khz = sample_rate as usize / 1000;
         let pre_skip = encoder.lookahead() * 48 / khz;
-        let head = OpusHead {
-            pre_skip: pre_skip as u16,
-            input_sample_rate: sample_rate,
-            output_gain: 0,
-            mapping_family: if channels > 2 {
-                layout.mapping_family()
-            } else {
-                0
-            },
-            mapping: encoder.mapping().clone(),
+        let family = if channels > 2 {
+            layout.mapping_family()
+        } else {
+            0
         };
+        let mut head = OpusHead::new(family, encoder.mapping().clone(), pre_skip as u16);
+        head.input_sample_rate = sample_rate;
         let mut tags = tags.clone();
         if tags.vendor.is_empty() {
             tags.vendor = concat!("opus-tracer ", env!("CARGO_PKG_VERSION")).into();

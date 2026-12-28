@@ -31,6 +31,31 @@ fn crc(page: &[u8]) -> u32 {
     })
 }
 
+/// Multiplies two polynomials modulo that of the checksum.
+fn crc_mul(a: u32, mut b: u32) -> u32 {
+    let mut product = 0;
+    for bit in 0..32 {
+        if a >> bit & 1 != 0 {
+            product ^= b;
+        }
+        b = (b << 1) ^ if b >> 31 != 0 { 0x04c1_1db7 } else { 0 };
+    }
+    product
+}
+
+/// The checksum `crc` after `n` more zero bytes.
+fn crc_zeros(mut crc: u32, mut n: usize) -> u32 {
+    let mut power = 1 << 8;
+    while n > 0 {
+        if n & 1 != 0 {
+            crc = crc_mul(crc, power);
+        }
+        power = crc_mul(power, power);
+        n >>= 1;
+    }
+    crc
+}
+
 pub struct Page {
     /// Position of the first byte, counted from where reading began.
     pub offset: u64,
@@ -147,6 +172,10 @@ impl<W: Write> PageWriter<W> {
 pub struct PageReader<R> {
     src: R,
     buf: Vec<u8>,
+    /// Checksums of the starts of `buf`, as far as needed: entry `i` covers
+    /// `i` bytes. They give the checksum of any part of `buf`, so that false
+    /// page starts close together do not each cost a pass over a whole page.
+    sums: Vec<u32>,
     /// Start of the unread part of `buf`.
     at: usize,
     /// Offset of `buf[at]`.
@@ -160,6 +189,7 @@ impl<R: Read> PageReader<R> {
         PageReader {
             src,
             buf: Vec::new(),
+            sums: vec![0],
             at: 0,
             offset: 0,
             base: None,
@@ -176,6 +206,11 @@ impl<R: Read> PageReader<R> {
             return Ok(true);
         }
         self.buf.drain(..self.at);
+        if self.at < self.sums.len() {
+            self.sums.drain(..self.at);
+        } else {
+            self.restart_sums();
+        }
         self.at = 0;
         let mut len = self.buf.len();
         self.buf.resize(len.max(n) + 4096, 0);
@@ -192,6 +227,25 @@ impl<R: Read> PageReader<R> {
         }
         self.buf.truncate(len);
         Ok(len >= n)
+    }
+
+    fn restart_sums(&mut self) {
+        self.sums.clear();
+        self.sums.push(0);
+    }
+
+    /// Checksum of the page of `size` bytes at the current position.
+    fn page_crc(&mut self, size: usize) -> u32 {
+        let end = self.at + size;
+        let mut sum = self.sums[self.sums.len() - 1];
+        for &b in self.buf[..end].iter().skip(self.sums.len() - 1) {
+            sum = (sum << 8) ^ CRC_TABLE[((sum >> 24) as u8 ^ b) as usize];
+            self.sums.push(sum);
+        }
+        // Take out what comes before the page, and the checksum field.
+        let page = &self.buf[self.at..end];
+        let field = u32::from_be_bytes([page[22], page[23], page[24], page[25]]);
+        self.sums[end] ^ crc_zeros(self.sums[self.at], size) ^ crc_zeros(field, size - 22)
     }
 
     fn skip(&mut self, n: usize) {
@@ -231,9 +285,10 @@ impl<R: Read> PageReader<R> {
         if !self.fill(size)? {
             return Ok(None);
         }
+        let crc = self.page_crc(size);
         let data = &self.buf[self.at..][..size];
         let u32_at = |i: usize| u32::from_le_bytes(data[i..i + 4].try_into().unwrap());
-        if crc(data) != u32_at(22) {
+        if crc != u32_at(22) {
             return Ok(None);
         }
         let granule = u64::from_le_bytes(data[6..14].try_into().unwrap());
@@ -271,6 +326,7 @@ impl<R: Read + Seek> PageReader<R> {
         let base = self.base()?;
         self.src.seek(SeekFrom::Start(base + offset))?;
         self.buf.clear();
+        self.restart_sums();
         self.at = 0;
         self.offset = offset;
         Ok(())
@@ -412,6 +468,23 @@ pub mod tests {
         }
         assert_eq!(pages[0], (true, false, Some(5)));
         assert_eq!(pages.last(), Some(&(false, true, Some(8))));
+    }
+
+    #[test]
+    fn false_page_starts_are_skipped_quickly() {
+        // Overlapping headers that each claim a page of some 56 KB.
+        let mut fake = [0xff; 27];
+        fake[..5].copy_from_slice(b"OggS\0");
+        let mut data = fake.repeat(80_000);
+        let at = data.len() as u64;
+        data.extend(page(0, 7, 1, 0, &[3], &[1, 2, 3]));
+        data.extend([0; 70_000]);
+        let start = std::time::Instant::now();
+        let mut reader = PageReader::new(&data[..]);
+        let found = reader.next_before(u64::MAX).unwrap().unwrap();
+        assert_eq!((found.offset, found.body()), (at, &[1, 2, 3][..]));
+        // Checking each claim in full takes minutes in a debug build.
+        assert!(start.elapsed().as_secs() < 20);
     }
 
     #[test]

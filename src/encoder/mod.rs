@@ -19,6 +19,7 @@ use rate::{blend, Conditions};
 
 /// What the audio is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Application {
     /// Calls: favours intelligible speech and removes rumble.
     Voip,
@@ -31,6 +32,7 @@ pub enum Application {
 
 /// Target bitrate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Bitrate {
     /// Follows from the sample rate, frame size and channel count. 111 kb/s
     /// for stereo at 48 kHz and 20 ms.
@@ -44,6 +46,7 @@ pub enum Bitrate {
 
 /// How closely packets keep to the bitrate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum RateControl {
     /// Spends bits where they are needed. Best quality for its size.
     Variable,
@@ -57,6 +60,7 @@ pub enum RateControl {
 
 /// Kind of content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Signal {
     /// Detected while encoding.
     #[default]
@@ -69,6 +73,7 @@ pub enum Signal {
 
 /// Redundancy that lets a decoder make up for lost packets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Fec {
     /// None.
     #[default]
@@ -81,7 +86,18 @@ pub enum Fec {
 }
 
 /// Settings of an encoder. All may change between packets.
+///
+/// More may be added, so start from the default and change what matters:
+///
+/// ```
+/// use opus_tracer::{Bitrate, EncoderOptions};
+///
+/// let mut options = EncoderOptions::default();
+/// options.bitrate = Bitrate::Bits(96_000);
+/// options.complexity = 5;
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct EncoderOptions {
     /// Target bitrate.
     pub bitrate: Bitrate,
@@ -136,6 +152,20 @@ impl Default for EncoderOptions {
     }
 }
 
+impl EncoderOptions {
+    /// Moves values out of range to the nearest valid one, for an encoder with
+    /// `channels` channels and at least `min_bitrate` bits per second.
+    pub(crate) fn clamp(&mut self, channels: usize, min_bitrate: u32) {
+        self.complexity = self.complexity.min(10);
+        self.packet_loss = self.packet_loss.min(100);
+        self.lsb_depth = self.lsb_depth.clamp(8, 24);
+        self.coded_channels = self.coded_channels.map(|c| c.clamp(1, channels.min(2)));
+        if let Bitrate::Bits(b) = &mut self.bitrate {
+            *b = (*b).clamp(min_bitrate, 300_000 * channels as u32);
+        }
+    }
+}
+
 /// Largest packet that holds a single frame.
 const MAX_SINGLE: usize = 1276;
 
@@ -179,10 +209,8 @@ struct State {
 /// ```
 /// use opus_tracer::{Application, Bitrate, Encoder, EncoderOptions};
 ///
-/// let options = EncoderOptions {
-///     bitrate: Bitrate::Bits(96_000),
-///     ..Default::default()
-/// };
+/// let mut options = EncoderOptions::default();
+/// options.bitrate = Bitrate::Bits(96_000);
 /// let mut encoder = Encoder::new(48000, 2, Application::Audio, options)?;
 /// let audio = [0f32; 2 * 960]; // 20 ms
 /// let mut packet = [0u8; opus_tracer::MAX_PACKET_BYTES];
@@ -252,15 +280,8 @@ impl Encoder {
     /// Changes the settings from the next packet on. Values out of range are
     /// moved to the nearest valid one.
     pub fn set_options(&mut self, options: EncoderOptions) {
-        let mut o = options;
-        o.complexity = o.complexity.min(10);
-        o.packet_loss = o.packet_loss.min(100);
-        o.lsb_depth = o.lsb_depth.clamp(8, 24);
-        o.coded_channels = o.coded_channels.map(|c| c.clamp(1, self.channels));
-        if let Bitrate::Bits(b) = &mut o.bitrate {
-            *b = (*b).clamp(500, 300_000 * self.channels as u32);
-        }
-        self.options = o;
+        self.options = options;
+        self.options.clamp(self.channels, 500);
     }
 
     /// Delay of the encoder in samples per channel. A decoder at the same rate

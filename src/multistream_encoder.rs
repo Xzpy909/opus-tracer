@@ -11,6 +11,7 @@ const MAX_STREAM_BYTES: usize = 6 * 1275 + 12;
 
 /// What the input channels are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum ChannelLayout {
     /// One to eight loudspeakers in Vorbis order: mono; stereo; left, centre,
     /// right; quadraphonic; 5.0; 5.1; 6.1; 7.1. For 5.1 the order is left,
@@ -158,15 +159,13 @@ impl MultistreamEncoder {
 
     /// Changes the settings from the next packet on. Values out of range are
     /// moved to the nearest valid one.
-    pub fn set_options(&mut self, options: EncoderOptions) {
-        let channels = self.channels() as u32;
+    pub fn set_options(&mut self, mut options: EncoderOptions) {
+        let channels = self.channels();
+        options.clamp(channels, 500 * channels as u32);
         for encoder in &mut self.encoders {
             encoder.set_options(options.clone());
         }
         self.options = options;
-        if let Bitrate::Bits(b) = &mut self.options.bitrate {
-            *b = (*b).clamp(500 * channels, 300_000 * channels);
-        }
     }
 
     /// Delay of the encoder in samples per channel.

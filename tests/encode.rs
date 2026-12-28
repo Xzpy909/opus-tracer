@@ -53,10 +53,9 @@ fn snr(original: &[f32], decoded: &[f32]) -> f64 {
 }
 
 fn options(bitrate: u32) -> EncoderOptions {
-    EncoderOptions {
-        bitrate: Bitrate::Bits(bitrate),
-        ..Default::default()
-    }
+    let mut options = EncoderOptions::default();
+    options.bitrate = Bitrate::Bits(bitrate);
+    options
 }
 
 /// Encodes in packets of `frame` samples and decodes, checking that both ends
@@ -117,10 +116,8 @@ fn more_bits_sound_better() {
 fn modes_follow_from_bitrate_and_content() {
     let pcm = speech(48000, 1, 96_000);
     let mode = |application, rate, signal| {
-        let options = EncoderOptions {
-            signal,
-            ..options(rate)
-        };
+        let mut options = options(rate);
+        options.signal = signal;
         let mut encoder = Encoder::new(48000, 1, application, options).unwrap();
         let (packets, _) = round_trip(&mut encoder, &pcm, 960);
         Packet::parse(packets.last().unwrap()).unwrap().mode()
@@ -187,22 +184,20 @@ fn settings_can_change_at_any_time() {
                 break;
             };
             rest = later;
-            encoder.set_options(EncoderOptions {
-                bitrate: Bitrate::Bits(6000 + random(90_000) as u32),
-                rate_control: [
-                    RateControl::Variable,
-                    RateControl::Constrained,
-                    RateControl::Constant,
-                ][random(3)],
-                complexity: random(11) as u8,
-                fec: [Fec::Off, Fec::On, Fec::KeepMusic][random(3)],
-                packet_loss: random(30) as u8,
-                dtx: random(2) == 0,
-                coded_channels: [None, Some(1), Some(2)][random(3)],
-                bandwidth: [None, Some(Bandwidth::Wide), Some(Bandwidth::Full)][random(3)],
-                prediction: random(5) > 0,
-                ..Default::default()
-            });
+            let mut options = options(6000 + random(90_000) as u32);
+            options.rate_control = [
+                RateControl::Variable,
+                RateControl::Constrained,
+                RateControl::Constant,
+            ][random(3)];
+            options.complexity = random(11) as u8;
+            options.fec = [Fec::Off, Fec::On, Fec::KeepMusic][random(3)];
+            options.packet_loss = random(30) as u8;
+            options.dtx = random(2) == 0;
+            options.coded_channels = [None, Some(1), Some(2)][random(3)];
+            options.bandwidth = [None, Some(Bandwidth::Wide), Some(Bandwidth::Full)][random(3)];
+            options.prediction = random(5) > 0;
+            encoder.set_options(options);
             let len = encoder.encode(input, &mut packet).unwrap();
             let samples = decoder.decode(&packet[..len], &mut out).unwrap();
             assert_eq!(samples, 120 * units);
@@ -219,10 +214,8 @@ fn settings_can_change_at_any_time() {
 fn constant_bitrate_is_constant() {
     let pcm = speech(48000, 2, 96_000);
     for (rate, bytes) in [(16_000, 40), (40_000, 100), (128_000, 320)] {
-        let options = EncoderOptions {
-            rate_control: RateControl::Constant,
-            ..options(rate)
-        };
+        let mut options = options(rate);
+        options.rate_control = RateControl::Constant;
         let mut encoder = Encoder::new(48000, 2, Application::Audio, options).unwrap();
         let (packets, _) = round_trip(&mut encoder, &pcm, 960);
         assert!(packets.iter().all(|p| p.len() == bytes), "{rate}");
@@ -233,10 +226,8 @@ fn constant_bitrate_is_constant() {
 fn silence_is_left_out_with_dtx() {
     let mut pcm = speech(16000, 1, 16_000);
     pcm.resize(48_000, 0.0);
-    let options = EncoderOptions {
-        dtx: true,
-        ..options(16_000)
-    };
+    let mut options = options(16_000);
+    options.dtx = true;
     let mut encoder = Encoder::new(16000, 1, Application::Voip, options).unwrap();
     let (packets, _) = round_trip(&mut encoder, &pcm, 320);
     let left_out = |p: &[Vec<u8>]| p.iter().filter(|p| p.len() <= 2).count();
@@ -247,11 +238,9 @@ fn silence_is_left_out_with_dtx() {
 #[test]
 fn fec_recovers_a_lost_packet() {
     let pcm = speech(16000, 1, 32_000);
-    let options = EncoderOptions {
-        fec: Fec::On,
-        packet_loss: 20,
-        ..options(24_000)
-    };
+    let mut options = options(24_000);
+    options.fec = Fec::On;
+    options.packet_loss = 20;
     let mut encoder = Encoder::new(16000, 1, Application::Voip, options).unwrap();
     let (packets, complete) = round_trip(&mut encoder, &pcm, 320);
     // Loudest packet, to have something to lose.
@@ -406,6 +395,42 @@ fn invalid_input_is_refused() {
         let result = MultistreamEncoder::new(48000, channels, layout, Application::Audio, options);
         assert!(matches!(result, Err(Error::InvalidChannelLayout)));
     }
+}
+
+#[test]
+fn settings_out_of_range_are_corrected() {
+    let mut wild = options(0);
+    wild.complexity = 200;
+    wild.packet_loss = 200;
+    wild.coded_channels = Some(9);
+    let pcm = tones(48000, 6, 960, 60.0);
+    let mut out = vec![0; 4 * MAX_PACKET_BYTES];
+    for (given, used) in [(0, 8), (24, 24), (32, 24), (255, 24)] {
+        wild.lsb_depth = given;
+        let (layout, application) = (ChannelLayout::Surround, Application::Audio);
+        let mut encoder =
+            MultistreamEncoder::new(48000, 6, layout, application, wild.clone()).unwrap();
+        let o = encoder.options();
+        assert_eq!((o.lsb_depth, o.complexity), (used, 10));
+        assert_eq!((o.packet_loss, o.coded_channels), (100, Some(2)));
+        assert_eq!(o.bitrate, Bitrate::Bits(3000));
+        encoder.encode(&pcm, &mut out).unwrap();
+    }
+
+    // A file must not come out silent.
+    let mut deep = options(96_000);
+    deep.lsb_depth = 32;
+    let pcm = tones(48000, 2, 48_000, 440.0);
+    let tags = OpusTags::default();
+    let mut writer =
+        OggOpusWriter::new(Vec::new(), 48000, 2, Application::Audio, deep, &tags).unwrap();
+    writer.write(&pcm).unwrap();
+    let mut reader = OggOpusReader::new(Cursor::new(writer.finish().unwrap())).unwrap();
+    let mut decoded = Vec::new();
+    while let Some(audio) = reader.next_audio().unwrap() {
+        decoded.extend_from_slice(audio.samples);
+    }
+    assert!(snr(&pcm, &decoded) > 15.0);
 }
 
 #[test]

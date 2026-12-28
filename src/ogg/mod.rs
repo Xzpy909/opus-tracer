@@ -50,6 +50,7 @@ pub struct OggOpusReader<R> {
 
 /// Decoded audio from one packet.
 #[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
 pub struct Audio<'a> {
     /// Interleaved samples.
     pub samples: &'a [f32],

@@ -41,11 +41,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 
     let wav = wav::read_wav(&std::fs::read(input)?).ok_or("not a WAV file of a supported kind")?;
-    let options = EncoderOptions {
-        bitrate: Bitrate::Bits(bitrate.parse()?),
-        rate_control,
-        ..Default::default()
-    };
+    let mut options = EncoderOptions::default();
+    options.bitrate = Bitrate::Bits(bitrate.parse()?);
+    options.rate_control = rate_control;
     let mut encoder = Encoder::new(wav.rate, wav.channels, Application::Audio, options)?;
     encoder.set_tuning(tuning);
     let mut decoder = Decoder::new(wav.rate, wav.channels)?;

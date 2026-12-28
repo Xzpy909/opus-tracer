@@ -4,6 +4,11 @@ Versions follow [semantic versioning](https://semver.org). Items hidden from
 the documentation, such as `Tuning`, are not part of the stable interface. A
 newer minimum Rust version comes with a new minor version.
 
+## Unreleased
+
+- `NOTICE` names the project and credits the sources it uses. The copyright
+  line of the licence files says xzpy.
+
 ## 1.0.0
 
 First stable version.

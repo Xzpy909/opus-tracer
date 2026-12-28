@@ -1,0 +1,30 @@
+opus-tracer
+Copyright 2026 xzpy
+
+https://github.com/Xzpy909/opus-tracer
+
+Licensed under either of the Apache License, Version 2.0 (LICENSE-APACHE) or
+the MIT licence (LICENSE-MIT), at your option. The parts named below are also
+under the 3-clause BSD licence.
+
+libopus
+-------
+This product includes software ported from libopus 1.5.2, the reference
+implementation of the Opus codec, published by the Xiph.Org Foundation and
+others: https://opus-codec.org
+
+The encoder is a port of its floating-point encoder. The codec tables and the
+weights of the network that tells speech from music were taken from it, and the
+decoder follows its algorithms.
+
+libopus is under the 3-clause BSD licence. Its copyright holders, licence text
+and patent licences are in LICENSE-LIBOPUS, which must be kept with copies of
+this library.
+
+Specifications
+--------------
+The codec and the Ogg Opus file format are defined by these IETF documents:
+
+- RFC 6716, Definition of the Opus Audio Codec
+- RFC 7845, Ogg Encapsulation for the Opus Audio Codec
+- RFC 8251, Updates to the Opus Audio Codec

@@ -134,3 +134,6 @@ published with RFC 6716, which is under the 3-clause BSD licence. That licence
 applies as well: its text and copyright notice are in
 [LICENSE-LIBOPUS](LICENSE-LIBOPUS) and must be kept with copies of this
 library.
+
+[NOTICE](NOTICE) names this project and credits the sources it uses. Keep it
+with copies too.

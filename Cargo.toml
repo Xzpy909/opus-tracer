@@ -1,6 +1,6 @@
 [package]
 name = "opus-tracer"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.87"
 description = "An Opus audio encoder and decoder in pure Rust, without dependencies"
